@@ -149,7 +149,7 @@
           <label>Extended visit: from <input type="number" data-extended-seconds min="2" max="7200" value="{{ profile.extended_visit_seconds }}"> sec</label>
           <label><input type="checkbox" data-overstay-enabled {% if profile.overstay_enabled %}checked{% endif %}> Enable overstay warnings</label>
           <label>Overstay after <input type="number" data-overstay-seconds min="3" max="14400" value="{{ profile.overstay_visit_seconds }}"> sec</label>
-          <p class="meta">Visits from the brief threshold up to the overstay threshold count as extended. Overstay warnings are off until enabled here and rabbit detection is connected.</p>
+          <p class="meta">Brief visits end at the first threshold; extended visits start at the second and end at overstay. Durations in between are unclassified. Warnings require this option and rabbit detection.</p>
         </section>
         {% endfor %}
       </div>
