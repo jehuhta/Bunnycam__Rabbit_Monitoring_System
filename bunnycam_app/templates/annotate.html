@@ -50,9 +50,10 @@
       <button type="button" class="secondary" id="remove">Remove selected</button>
       <button type="button" class="secondary" id="clear">Clear all</button>
       <button type="button" id="save">Save labels</button>
+      <button type="button" id="save-next">Save &amp; keep · next</button>
     </div>
     <div class="legend"><span><i class="dot" style="background:#f38ba8"></i>Aune</span><span><i class="dot" style="background:#89b4fa"></i>Dippi</span><span id="box-count">0 boxes</span></div>
-    <p class="muted" style="margin-top:.6rem"><kbd>←</kbd>/<kbd>→</kbd> previous/next · <kbd>1</kbd> Dippi · <kbd>2</kbd> Aune · <kbd>E</kbd> discard and advance</p>
+    <p class="muted" style="margin-top:.6rem"><kbd>←</kbd>/<kbd>→</kbd> previous/next · <kbd>1</kbd> Dippi · <kbd>2</kbd> Aune · <kbd>R</kbd> save, keep &amp; advance · <kbd>E</kbd> discard and advance</p>
     <div class="stage"><img id="frame" src="/images/{{ capture.id }}" alt="Frame to annotate"><canvas id="overlay" aria-label="Draw rabbit bounding boxes"></canvas></div>
     <div id="message" class="message" role="status">Loading saved labels…</div>
   </section>
@@ -145,6 +146,11 @@
       return false;
     }
     document.querySelector('#save').addEventListener('click', saveAnnotations);
+    async function saveAndAdvance() {
+      if (!await saveAnnotations()) return;
+      location.href = document.querySelector('#next')?.href || {{ queue_url|tojson }};
+    }
+    document.querySelector('#save-next').addEventListener('click', saveAndAdvance);
     async function navigate(url) {
       if (!url) return;
       if (dirty && !await saveAnnotations()) return;
@@ -162,6 +168,9 @@
         chooseClass(1);
       } else if (event.key === '2') {
         chooseClass(0);
+      } else if (event.key.toLowerCase() === 'r') {
+        event.preventDefault();
+        await saveAndAdvance();
       } else if (event.key.toLowerCase() === 'e') {
         event.preventDefault();
         message.textContent = 'Discarding frame…';
