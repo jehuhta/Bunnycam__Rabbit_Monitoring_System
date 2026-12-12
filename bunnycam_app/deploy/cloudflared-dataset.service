@@ -1,0 +1,14 @@
+[Unit]
+Description=Cloudflare Tunnel for Bunnycam Dataset UI
+After=bunnycam-web.service
+Wants=bunnycam-web.service
+ConditionPathExists=/home/bunnycam/.cloudflared/config.yml
+
+[Service]
+Type=simple
+ExecStart=/home/bunnycam/.local/bin/cloudflared --no-autoupdate tunnel --config /home/bunnycam/.cloudflared/config.yml run bunnycam-datasets
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target

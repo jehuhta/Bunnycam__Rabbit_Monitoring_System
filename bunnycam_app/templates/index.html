@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Bunnycam · Rabbit monitor</title>
+  <style>
+    :root { color-scheme: light; font: 15px/1.5 system-ui, sans-serif; background:#f3f5f2; color:#202820; }
+    * { box-sizing:border-box; }
+    body { max-width:1240px; margin:auto; padding:1.25rem; }
+    h1,h2,h3,p { margin-top:0; } h1 { margin-bottom:.1rem; }
+    header { display:flex; align-items:center; justify-content:space-between; gap:1rem; flex-wrap:wrap; margin-bottom:1.25rem; }
+    header p,.muted,footer { color:#657066; }
+    .panel { background:#fff; border:1px solid #dfe5dc; border-radius:14px; padding:1rem; margin:1rem 0; box-shadow:0 2px 9px #26351c0a; }
+    .panel h2 { font-size:1.15rem; margin-bottom:.25rem; }
+    .dashboard { display:grid; grid-template-columns:repeat(auto-fit,minmax(280px,1fr)); gap:1rem; }
+    .camera-card { overflow:hidden; }
+    .camera-title { display:flex; align-items:center; justify-content:space-between; gap:.6rem; }
+    .camera-card img { width:100%; aspect-ratio:4/3; object-fit:contain; background:#172019; border-radius:8px; margin:.55rem 0; }
+    .camera-card .placeholder { display:grid; place-items:center; aspect-ratio:4/3; background:#edf1eb; border-radius:8px; color:#657066; margin:.55rem 0; }
+    .status { display:inline-flex; align-items:center; gap:.4rem; border-radius:999px; padding:.2rem .65rem; font-size:.82rem; font-weight:650; background:#edf0ed; }
+    .status::before { content:""; width:.55rem; height:.55rem; border-radius:50%; background:#858d85; }
+    .status.online { color:#17663a; background:#e7f5eb; }.status.online::before { background:#26944f; }
+    .status.offline,.status.low { color:#9b3024; background:#fff0ed; }.status.offline::before,.status.low::before { background:#d24b37; }
+    .metrics { display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:.8rem; }
+    .metric { padding:.85rem; background:#f5f7f4; border-radius:10px; }
+    .metric strong { display:block; font-size:1.05rem; }
+    nav { display:flex; gap:.55rem; flex-wrap:wrap; }
+    nav a { color:#285f3b; padding:.35rem .65rem; border-radius:8px; text-decoration:none; }
+    nav a[aria-current="page"] { background:#e8f1e8; font-weight:700; }
+    button { border:0; border-radius:8px; padding:.55rem .85rem; background:#28663f; color:white; font:inherit; cursor:pointer; }
+    button.secondary { background:#657066; }
+    input { font:inherit; padding:.4rem .5rem; border:1px solid #bdc8bc; border-radius:6px; max-width:100%; }
+    input[type="time"] { width:130px; } input[type="number"] { width:100px; }
+    label { display:flex; gap:.5rem; align-items:center; margin:.55rem 0; }
+    .settings-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(270px,1fr)); gap:1rem; }
+    .settings-box { border:1px solid #dfe5dc; border-radius:10px; padding:.9rem; }
+    .settings-box h3 { margin-bottom:.4rem; }
+    .row { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:.55rem; }
+    .storage-bar { height:12px; background:#e7ebe5; border-radius:99px; overflow:hidden; margin:.65rem 0; }
+    .storage-bar span { display:block; height:100%; background:#66a66f; transition:width .2s; }
+    .storage-bar span.low { background:#d24b37; }
+    .filters { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:1rem; }
+    .captures { display:grid; grid-template-columns:repeat(auto-fill,minmax(230px,1fr)); gap:1rem; }
+    .capture { margin:0; overflow:hidden; }
+    .capture img { width:100%; aspect-ratio:4/3; object-fit:contain; background:#172019; border-radius:8px; }
+    .meta { color:#657066; font-size:.88rem; margin:.35rem 0; overflow-wrap:anywhere; }
+    .actions { display:flex; gap:.5rem; margin:.55rem 0 0; }
+    .actions button { padding:.45rem .65rem; }
+    .pill { border:1px solid #ccd5ca; border-radius:999px; padding:.12rem .5rem; font-size:.8rem; }
+    .empty { text-align:center; padding:3rem 1rem; color:#657066; }
+    .notice { min-height:1.5rem; color:#17663a; }
+    footer { margin:2rem 0 1rem; font-size:.85rem; }
+    @media(max-width:520px) { body { padding:.8rem; } .panel { padding:.8rem; } }
+  </style>
+</head>
+<body>
+  <header>
+    <div><h1>Bunnycam</h1><p>Rabbit monitoring · dataset review</p></div>
+    <nav aria-label="Image review filter">
+      <a href="/images?state=all" {% if state == 'all' %}aria-current="page"{% endif %}>All</a>
+      <a href="/images?state=new" {% if state == 'new' %}aria-current="page"{% endif %}>New ({{ counts.new }})</a>
+      <a href="/images?state=keep" {% if state == 'keep' %}aria-current="page"{% endif %}>Keep ({{ counts.keep }})</a>
+      <a href="/images?state=discard" {% if state == 'discard' %}aria-current="page"{% endif %}>Discard ({{ counts.discard }})</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="dashboard" aria-label="Camera status">
+      {% for camera in cameras %}
+      <article class="panel camera-card" data-camera="{{ camera.device_id }}">
+        <div class="camera-title"><h2>{{ camera.label }}</h2><span class="status {{ camera.state }}" data-camera-state>{{ camera.state|capitalize }}</span></div>
+        {% if camera.latest_id %}
+          <img data-camera-image src="/images/{{ camera.latest_id }}" alt="Latest frame from {{ camera.label }}">
+        {% else %}
+          <div class="placeholder">Waiting for the first camera frame</div>
+        {% endif %}
+        <p class="meta">Camera {{ camera.device_id }} · Latest upload <span data-camera-age>{{ format_age(camera.age_seconds) }}</span></p>
+        <div class="metric"><strong>Rabbit sightings</strong><span class="muted">Waiting for the new detection model</span></div>
+      </article>
+      {% endfor %}
+    </section>
+
+    <section class="panel" aria-labelledby="storage-title">
+      <div class="row"><div><h2 id="storage-title">Storage health</h2><p class="muted" id="storage-source">{{ storage.source }} · {{ storage.filesystem }} · {{ storage.mount_path }}</p></div>
+        <span class="status {% if storage.state == 'low' %}low{% else %}online{% endif %}" id="storage-state">{% if storage.state == 'low' %}Low space{% else %}Healthy{% endif %}</span>
+      </div>
+      <div class="storage-bar"><span id="storage-fill" class="{% if storage.state == 'low' %}low{% endif %}" style="width:{{ storage.used_percent }}%"></span></div>
+      <div class="metrics">
+        <div class="metric"><strong id="storage-free">{{ format_bytes(storage.free_bytes) }} free</strong><span class="muted">Available</span></div>
+        <div class="metric"><strong id="storage-capacity">{{ format_bytes(storage.used_bytes) }} / {{ format_bytes(storage.total_bytes) }}</strong><span class="muted">Used / total capacity</span></div>
+        <div class="metric"><strong id="storage-usb">{% if storage.usb_device %}USB drive detected{% else %}USB drive not detected{% endif %}</strong><span class="muted">Based on mounted storage device</span></div>
+      </div>
+    </section>
+
+    <details class="panel" id="settings-panel">
+      <summary><strong>Settings</strong> <span class="muted">Quiet hours, visit labels, and health thresholds</span></summary>
+      <p class="muted" style="margin-top:.8rem">Quiet hours prepare alert behavior; alerts are not active until rabbit detection is added. Visit duration labels also need the model to track a rabbit across frames.</p>
+      <div class="settings-grid">
+        {% for camera in cameras %}
+        {% set profile = settings.camera_profiles[camera.device_id] %}
+        <section class="settings-box" data-profile="{{ camera.device_id }}">
+          <h3>{{ camera.label }}</h3>
+          <label>Box name <input type="text" data-label value="{{ camera.label }}" maxlength="40"></label>
+          <label><input type="checkbox" data-quiet {% if profile.quiet_enabled %}checked{% endif %}> Enable quiet hours</label>
+          <label>Quiet from <input type="time" data-start value="{{ profile.quiet_start }}"></label>
+          <label>Quiet until <input type="time" data-end value="{{ profile.quiet_end }}"></label>
+          <label>Brief visit: up to <input type="number" data-brief min="1" max="120" value="{{ profile.brief_visit_minutes }}"> min</label>
+          <label>Extended visit: from <input type="number" data-extended min="2" max="240" value="{{ profile.extended_visit_minutes }}"> min</label>
+          <p class="meta">Durations between brief and extended remain unclassified.</p>
+        </section>
+        {% endfor %}
+      </div>
+      <section class="settings-box" style="margin-top:1rem">
+        <h3>System health thresholds</h3>
+        <label>Mark camera offline after <input type="number" id="stale-minutes" min="1" max="1440" value="{{ settings.camera_stale_minutes }}"> minutes without a frame</label>
+        <label>Warn when storage has less than <input type="number" id="low-storage" min="1" max="50" value="{{ settings.low_storage_percent }}">% free</label>
+      </section>
+      <div class="row" style="margin-top:1rem"><button type="button" id="save-settings">Save settings</button><span class="notice" id="save-message" role="status"></span></div>
+    </details>
+
+    <section class="panel">
+      <div class="filters"><div><h2>Collected frames</h2><p class="muted">Review useful frames for the new dataset. The page checks for updates every 30 seconds.</p></div></div>
+      {% if captures %}
+      <div class="captures" style="margin-top:1rem">
+        {% for capture in captures %}
+        <article class="capture">
+          <img src="/images/{{ capture.id }}" alt="Camera image received {{ capture.received_at }}" loading="lazy">
+          <div class="meta">{{ capture.received_at.replace('T', ' ') }} UTC</div>
+          <div class="meta">Camera: {{ settings.camera_labels.get(capture.device_id, capture.device_id) }} · Type: {{ capture.image_type }}</div>
+          <span class="pill">{{ capture.review_state }}</span>
+          <div class="actions">
+            <form method="post" action="/images/captures/{{ capture.id }}/review?state=keep"><button type="submit">Keep</button></form>
+            <form method="post" action="/images/captures/{{ capture.id }}/review?state=discard"><button class="secondary" type="submit">Discard</button></form>
+          </div>
+        </article>
+        {% endfor %}
+      </div>
+      {% else %}<section class="empty"><h3>No images yet</h3><p>Camera uploads will appear here.</p></section>{% endif %}
+    </section>
+  </main>
+
+  <footer>Frames and settings are stored on the Raspberry Pi. Bunny sightings and visit labels will remain unavailable until the new model is connected.</footer>
+  <script>
+    const formatAge = seconds => {
+      if (seconds === null) return 'No frames received';
+      if (seconds < 60) return `${seconds}s ago`;
+      if (seconds < 3600) return `${Math.floor(seconds / 60)}m ago`;
+      const hours = Math.floor(seconds / 3600), minutes = Math.floor((seconds % 3600) / 60);
+      return `${hours}h ${minutes}m ago`;
+    };
+    const formatBytes = bytes => {
+      const units = ['B','KB','MB','GB','TB']; let i = 0, value = bytes;
+      while (value >= 1024 && i < units.length - 1) { value /= 1024; i++; }
+      return `${value.toFixed(i === 0 ? 0 : 1)} ${units[i]}`;
+    };
+    async function refreshStatus() {
+      try {
+        const response = await fetch('/api/status', {cache:'no-store'});
+        if (!response.ok) return;
+        const data = await response.json();
+        data.cameras.forEach(camera => {
+          const card = document.querySelector(`[data-camera="${CSS.escape(camera.device_id)}"]`);
+          if (!card) return;
+          const badge = card.querySelector('[data-camera-state]');
+          badge.textContent = camera.state[0].toUpperCase() + camera.state.slice(1);
+          badge.className = `status ${camera.state}`;
+          card.querySelector('[data-camera-age]').textContent = formatAge(camera.age_seconds);
+          let image = card.querySelector('[data-camera-image]');
+          if (camera.latest_id && image && !image.src.includes(camera.latest_id)) image.src = `/images/${camera.latest_id}`;
+          if (camera.latest_id && !image) location.reload();
+        });
+        const storage = data.storage;
+        document.querySelector('#storage-free').textContent = `${formatBytes(storage.free_bytes)} free`;
+        document.querySelector('#storage-capacity').textContent = `${formatBytes(storage.used_bytes)} / ${formatBytes(storage.total_bytes)}`;
+        document.querySelector('#storage-fill').style.width = `${storage.used_percent}%`;
+        document.querySelector('#storage-fill').classList.toggle('low', storage.state === 'low');
+        const storageBadge = document.querySelector('#storage-state');
+        storageBadge.textContent = storage.state === 'low' ? 'Low space' : 'Healthy';
+        storageBadge.className = `status ${storage.state === 'low' ? 'low' : 'online'}`;
+        document.querySelector('#storage-source').textContent = `${storage.source} · ${storage.filesystem} · ${storage.mount_path}`;
+        document.querySelector('#storage-usb').textContent = storage.usb_device ? 'USB drive detected' : 'USB drive not detected';
+      } catch (_) { /* Keep the last known dashboard state if briefly offline. */ }
+    }
+    document.querySelector('#save-settings').addEventListener('click', async () => {
+      const message = document.querySelector('#save-message');
+      const cameraProfiles = {}, cameraLabels = {};
+      document.querySelectorAll('[data-profile]').forEach(box => {
+        const id = box.dataset.profile;
+        cameraLabels[id] = box.querySelector('[data-label]').value.trim();
+        cameraProfiles[id] = {
+          quiet_enabled: box.querySelector('[data-quiet]').checked,
+          quiet_start: box.querySelector('[data-start]').value,
+          quiet_end: box.querySelector('[data-end]').value,
+          brief_visit_minutes: Number(box.querySelector('[data-brief]').value),
+          extended_visit_minutes: Number(box.querySelector('[data-extended]').value)
+        };
+      });
+      const payload = {
+        camera_profiles: cameraProfiles,
+        camera_labels: cameraLabels,
+        camera_stale_minutes: Number(document.querySelector('#stale-minutes').value),
+        low_storage_percent: Number(document.querySelector('#low-storage').value)
+      };
+      message.textContent = 'Saving…';
+      try {
+        const response = await fetch('/api/settings', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload)});
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.detail || 'Could not save settings');
+        message.textContent = 'Settings saved.';
+        setTimeout(() => location.reload(), 700);
+      } catch (error) { message.textContent = error.message; }
+    });
+    refreshStatus();
+    setInterval(refreshStatus, 30000);
+  </script>
+</body>
+</html>

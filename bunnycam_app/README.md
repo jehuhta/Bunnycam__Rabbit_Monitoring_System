@@ -1,0 +1,31 @@
+# Bunnycam Rabbit Monitor
+
+A small Raspberry Pi web app for receiving ESP32 JPEG frames, checking camera and storage health, and reviewing frames for a future labeled dataset. It uses FastAPI, SQLite, and Pillow. Rabbit detection and alerts are not connected yet; the dashboard labels those values as unavailable rather than guessing.
+
+## Dashboard features
+
+- Latest frame and upload freshness for each camera; camera status is configurable.
+- USB/filesystem capacity, free space, mount point, and a configurable low-space warning threshold.
+- Per-box display names, quiet-hour preferences, and brief/extended visit duration thresholds.
+- Keep/discard review queue for collected images.
+
+Quiet hours and visit thresholds are saved preferences for the future detection and alert system. They do not suppress notifications yet because rabbit detection and notifications have not been implemented. Visit durations between the configured brief and extended thresholds remain unclassified.
+
+## Run locally
+
+```sh
+python3 -m venv .venv
+. .venv/bin/activate
+pip install -r requirements.txt
+uvicorn app:app --host 0.0.0.0 --port 8081
+```
+
+Open `http://<pi-address>:8081/` on the LAN or use `https://bunnycam.org/images` through Cloudflare Access. The current ESP32 sketch can post to `http://<pi-address>:8081/upload?type=normal`; it sends the JPEG as the raw request body. Set `device` in the query string to identify the camera, for example `?type=normal&device=camera1`.
+
+The app stores images and its SQLite database under `BUNNYCAM_DATA_DIR`, defaulting to `bunnycam_app/data`. A systemd service should set this to a persistent path on the USB drive. Storage health reports the filesystem containing this data directory.
+
+The upload endpoint has a 10 MiB limit and accepts JPEG only. Keep the port on the home LAN; do not expose it directly to the internet. For remote use, put the website behind the configured Cloudflare Access policy.
+
+## Cloudflare Tunnel
+
+The Pi can run a locally-managed `cloudflared` tunnel using the user-level unit in `deploy/cloudflared-dataset.service`. The unit reads `/home/bunnycam/.cloudflared/config.yml`, which contains the tunnel UUID, local ingress rules, and path to the tunnel-specific credential JSON. Keep the credential and account certificate private and do not commit them. For `datasets.bunnycam.org`, create an Access application with the desired email policy before adding the DNS route.

@@ -1,0 +1,14 @@
+[Unit]
+Description=Bunnycam Dataset Builder
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/home/bunnycam/bunnycam_app
+Environment=BUNNYCAM_DATA_DIR=/home/bunnycam/bunnycam_data
+ExecStart=/home/bunnycam/bunnycam_app/.venv/bin/uvicorn app:app --host 0.0.0.0 --port 8081
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=default.target
