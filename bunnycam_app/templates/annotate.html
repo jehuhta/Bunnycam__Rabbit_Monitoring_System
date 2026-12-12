@@ -50,10 +50,11 @@
       <button type="button" class="secondary" id="remove">Remove selected</button>
       <button type="button" class="secondary" id="clear">Clear all</button>
       <button type="button" id="save">Save labels</button>
-      <button type="button" id="save-next">Save &amp; keep · next</button>
+      <button type="button" id="save-next">Save &amp; next</button>
+      <button type="button" class="secondary" id="discard-next">Discard &amp; next</button>
     </div>
     <div class="legend"><span><i class="dot" style="background:#f38ba8"></i>Aune</span><span><i class="dot" style="background:#89b4fa"></i>Dippi</span><span id="box-count">0 boxes</span></div>
-    <p class="muted" style="margin-top:.6rem"><kbd>←</kbd>/<kbd>→</kbd> previous/next · <kbd>1</kbd> Dippi · <kbd>2</kbd> Aune · <kbd>R</kbd> save, keep &amp; advance · <kbd>E</kbd> discard and advance</p>
+    <p class="muted" style="margin-top:.6rem"><kbd>←</kbd>/<kbd>→</kbd> previous/next · <kbd>1</kbd> Dippi · <kbd>2</kbd> Aune · <kbd>R</kbd> Save &amp; next · <kbd>E</kbd> Discard &amp; next</p>
     <div class="stage"><img id="frame" src="/images/{{ capture.id }}" alt="Frame to annotate"><canvas id="overlay" aria-label="Draw rabbit bounding boxes"></canvas></div>
     <div id="message" class="message" role="status">Loading saved labels…</div>
   </section>
@@ -158,29 +159,38 @@
     }
     document.querySelector('#previous')?.addEventListener('click', event => { event.preventDefault(); navigate(event.currentTarget.href); });
     document.querySelector('#next')?.addEventListener('click', event => { event.preventDefault(); navigate(event.currentTarget.href); });
-    document.addEventListener('keydown', async event => {
-      if (event.ctrlKey || event.metaKey || event.altKey || event.target.matches('input,textarea,select,[contenteditable="true"]')) return;
-      if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+    async function discardAndAdvance() {
+      message.textContent = 'Discarding frame…'; message.classList.remove('error');
+      try {
+        const response = await fetch(`/images/captures/${captureId}/review?state=discard`, {method:'POST'});
+        if (!response.ok) throw new Error('Could not discard frame');
+        location.href = document.querySelector('#next')?.href || document.querySelector('#previous')?.href || {{ queue_url|tojson }};
+      } catch (error) { message.textContent = error.message; message.classList.add('error'); }
+    }
+    document.querySelector('#discard-next').addEventListener('click', discardAndAdvance);
+    window.addEventListener('keydown', async event => {
+      const active = document.activeElement;
+      if (event.ctrlKey || event.metaKey || event.altKey || active?.matches('input,textarea,select,[contenteditable="true"]')) return;
+      if (event.repeat) return;
+      const key = event.key.toLowerCase();
+      if (key === 'arrowleft' || key === 'arrowright') {
         event.preventDefault();
-        const link = document.querySelector(event.key === 'ArrowLeft' ? '#previous' : '#next');
+        const link = document.querySelector(key === 'arrowleft' ? '#previous' : '#next');
         if (link) await navigate(link.href);
-      } else if (event.key === '1') {
+      } else if (key === '1' || event.code === 'Digit1') {
+        event.preventDefault();
         chooseClass(1);
-      } else if (event.key === '2') {
+      } else if (key === '2' || event.code === 'Digit2') {
+        event.preventDefault();
         chooseClass(0);
-      } else if (event.key.toLowerCase() === 'r') {
+      } else if (key === 'r' || event.code === 'KeyR') {
         event.preventDefault();
         await saveAndAdvance();
-      } else if (event.key.toLowerCase() === 'e') {
+      } else if (key === 'e' || event.code === 'KeyE') {
         event.preventDefault();
-        message.textContent = 'Discarding frame…';
-        try {
-          const response = await fetch(`/images/captures/${captureId}/review?state=discard`, {method:'POST'});
-          if (!response.ok) throw new Error('Could not discard frame');
-          location.href = document.querySelector('#next')?.href || document.querySelector('#previous')?.href || {{ queue_url|tojson }};
-        } catch (error) { message.textContent = error.message; message.classList.add('error'); }
+        await discardAndAdvance();
       }
-    });
+    }, true);
     image.addEventListener('load', resizeCanvas);
     window.addEventListener('resize', draw);
     fetch(`/api/captures/${captureId}/annotations`).then(response => response.json()).then(data => {
