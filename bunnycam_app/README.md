@@ -4,6 +4,7 @@ A small Raspberry Pi web app for receiving ESP32 JPEG frames, checking camera an
 
 ## Dashboard features
 
+- Separate Dashboard and Annotations tabs for camera/storage health versus frame review and labeling.
 - Latest frame and upload freshness for each camera; camera status is configurable.
 - USB/filesystem capacity, free space, mount point, and a configurable low-space warning threshold.
 - Per-box display names, quiet-hour preferences, and brief, extended, and optional overstay thresholds in seconds.

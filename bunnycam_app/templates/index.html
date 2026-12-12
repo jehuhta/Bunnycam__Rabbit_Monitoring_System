@@ -93,11 +93,9 @@
   <header>
     <div><h1>Bunnycam</h1><p>Rabbit monitoring · dataset review</p></div>
     <div class="row">
-    <nav aria-label="Image review filter">
-      <a href="/images?state=all" {% if state == 'all' %}aria-current="page"{% endif %}>All</a>
-      <a href="/images?state=new" {% if state == 'new' %}aria-current="page"{% endif %}>New ({{ counts.new }})</a>
-      <a href="/images?state=keep" {% if state == 'keep' %}aria-current="page"{% endif %}>Keep ({{ counts.keep }})</a>
-      <a href="/images?state=discard" {% if state == 'discard' %}aria-current="page"{% endif %}>Discard ({{ counts.discard }})</a>
+    <nav aria-label="Main tabs">
+      <a href="/" aria-current="page">Dashboard</a>
+      <a href="/annotations">Annotations</a>
     </nav>
     <label class="theme-picker" for="theme-select">Theme
       <select id="theme-select" aria-label="Choose color theme">
@@ -163,37 +161,6 @@
       <div class="row" style="margin-top:1rem"><button type="button" id="save-settings">Save settings</button><span class="notice" id="save-message" role="status"></span></div>
     </details>
 
-    <section class="panel">
-      <div class="filters">
-        <div><h2>Collected frames</h2><p class="muted">Review useful frames and annotate rabbits for training. The page checks for updates every 30 seconds.</p></div>
-        <div class="actions">
-          {% for camera in cameras %}
-            {% if annotated_counts.get(camera.device_id, 0) >= 2 %}
-              <a class="button-link" href="/datasets/export?device={{ camera.device_id }}">Export {{ camera.label }} dataset</a>
-            {% else %}
-              <span class="meta">{{ camera.label }} export: annotate 2+ frames</span>
-            {% endif %}
-          {% endfor %}
-        </div>
-      </div>
-      {% if captures %}
-      <div class="captures" style="margin-top:1rem">
-        {% for capture in captures %}
-        <article class="capture">
-          <img src="/images/{{ capture.id }}" alt="Camera image received {{ capture.received_at }}" loading="lazy">
-          <div class="meta">{{ capture.received_at.replace('T', ' ') }} UTC</div>
-          <div class="meta">Camera: {{ settings.camera_labels.get(capture.device_id, capture.device_id) }} · Type: {{ capture.image_type }}</div>
-          <span class="pill">{{ capture.review_state }}</span>
-          <div class="actions">
-            <a class="button-link secondary-link" href="/annotate/{{ capture.id }}">{% if capture.annotated %}Edit labels{% else %}Annotate{% endif %}</a>
-            <form method="post" action="/images/captures/{{ capture.id }}/review?state=keep"><button type="submit">Keep</button></form>
-            <form method="post" action="/images/captures/{{ capture.id }}/review?state=discard"><button class="secondary" type="submit">Discard</button></form>
-          </div>
-        </article>
-        {% endfor %}
-      </div>
-      {% else %}<section class="empty"><h3>No images yet</h3><p>Camera uploads will appear here.</p></section>{% endif %}
-    </section>
   </main>
 
   <footer>Frames and settings are stored on the Raspberry Pi. Bunny sightings and visit labels will remain unavailable until the new model is connected.</footer>

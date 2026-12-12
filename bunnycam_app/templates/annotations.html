@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en" data-theme="mauve">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Bunnycam · Annotations</title>
+  <script>
+    try { const t=localStorage.getItem('bunnycam-theme'); if(['light','dark','mauve'].includes(t)) document.documentElement.dataset.theme=t; } catch (_) {}
+  </script>
+  <style>
+    :root { color-scheme:light; --page:#f3f5f2; --text:#202820; --panel:#fff; --border:#dfe5dc; --muted:#657066; --soft:#f5f7f4; --soft2:#edf1eb; --accent:#28663f; --accent-text:#fff; --link:#285f3b; --accent-soft:#e8f1e8; --secondary:#657066; --input:#fff; --pill:#ccd5ca; --positive:#17663a; --positive-bg:#e7f5eb; --preview:#172019; font:15px/1.5 system-ui,sans-serif; background:var(--page); color:var(--text); }
+    :root[data-theme="dark"] { color-scheme:dark; --page:#17191f; --text:#e5e7ee; --panel:#22252d; --border:#353944; --muted:#a2a8b5; --soft:#292d36; --soft2:#252a33; --accent:#3f8f5a; --accent-text:#fff; --link:#a7deb5; --accent-soft:#26392d; --secondary:#515966; --input:#191c23; --pill:#414753; --positive:#a7e4b7; --positive-bg:#243b2c; --preview:#12151a; }
+    :root[data-theme="mauve"] { color-scheme:dark; --page:#1e1e2e; --text:#cdd6f4; --panel:#181825; --border:#45475a; --muted:#a6adc8; --soft:#313244; --soft2:#242436; --accent:#cba6f7; --accent-text:#1e1e2e; --link:#cba6f7; --accent-soft:#313244; --secondary:#585b70; --input:#1e1e2e; --pill:#585b70; --positive:#a6e3a1; --positive-bg:#26382d; --preview:#11111b; }
+    * { box-sizing:border-box; } body { max-width:1240px; margin:auto; padding:1.2rem; }
+    header,.topline,.filters,.actions { display:flex; align-items:center; justify-content:space-between; gap:.7rem; flex-wrap:wrap; }
+    h1,h2,p { margin-top:0; } h1 { margin-bottom:.1rem; } .muted,.meta,footer { color:var(--muted); }
+    header p { margin:0; } nav { display:flex; gap:.5rem; flex-wrap:wrap; }
+    nav a { color:var(--link); text-decoration:none; padding:.35rem .65rem; border-radius:8px; }
+    nav a[aria-current="page"] { background:var(--accent-soft); font-weight:700; }
+    select,button { font:inherit; border-radius:8px; padding:.48rem .7rem; }
+    select { color:var(--text); background:var(--input); border:1px solid var(--border); }
+    button,.button-link { border:0; background:var(--accent); color:var(--accent-text); text-decoration:none; cursor:pointer; }
+    button.secondary,.button-link.secondary { background:var(--secondary); color:var(--text); }
+    .panel { background:var(--panel); border:1px solid var(--border); border-radius:14px; padding:1rem; margin:1rem 0; }
+    .subnav { margin:1.1rem 0; } .subnav a { font-size:.92rem; }
+    .capture-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(240px,1fr)); gap:1rem; }
+    .capture { margin:0; overflow:hidden; } .capture img { width:100%; aspect-ratio:4/3; object-fit:contain; background:var(--preview); border-radius:8px; }
+    .meta { font-size:.88rem; margin:.4rem 0; overflow-wrap:anywhere; }
+    .pill { border:1px solid var(--pill); border-radius:99px; padding:.12rem .5rem; font-size:.8rem; }
+    .button-link { display:inline-block; padding:.45rem .65rem; border-radius:8px; white-space:nowrap; }
+    .actions { justify-content:flex-start; margin-top:.6rem; } .actions form { margin:0; }
+    .empty { text-align:center; padding:3rem 1rem; color:var(--muted); }
+    footer { margin:1.5rem 0; font-size:.85rem; }
+    @media(max-width:520px) { body { padding:.75rem; } .panel { padding:.75rem; } }
+  </style>
+</head>
+<body>
+  <header>
+    <div><h1>Bunnycam</h1><p class="muted">Frame labeling and dataset export</p></div>
+    <div class="topline">
+      <nav aria-label="Main tabs"><a href="/">Dashboard</a><a href="/annotations" aria-current="page">Annotations</a></nav>
+      <label>Theme <select id="theme-select"><option value="light">Light</option><option value="dark">Dark</option><option value="mauve">Catppuccin Mauve</option></select></label>
+    </div>
+  </header>
+
+  <main>
+    <section class="panel">
+      <div class="filters">
+        <div><h2>Annotation queue</h2><p class="muted">Label visible rabbits or save an empty frame as a negative example. Frames retain their camera identity.</p></div>
+        <div class="actions">
+          {% for camera in cameras %}
+            {% if annotated_counts.get(camera.device_id, 0) >= 2 %}
+              <a class="button-link" href="/datasets/export?device={{ camera.device_id }}">Export {{ camera.label }} dataset</a>
+            {% else %}
+              <span class="meta">{{ camera.label }} export: annotate 2+ frames</span>
+            {% endif %}
+          {% endfor %}
+        </div>
+      </div>
+      <nav class="subnav" aria-label="Review state">
+        <a href="/annotations?state=all" {% if state == 'all' %}aria-current="page"{% endif %}>All ({{ counts.new + counts.keep + counts.discard }})</a>
+        <a href="/annotations?state=new" {% if state == 'new' %}aria-current="page"{% endif %}>New ({{ counts.new }})</a>
+        <a href="/annotations?state=keep" {% if state == 'keep' %}aria-current="page"{% endif %}>Keep ({{ counts.keep }})</a>
+        <a href="/annotations?state=discard" {% if state == 'discard' %}aria-current="page"{% endif %}>Discard ({{ counts.discard }})</a>
+      </nav>
+      {% if captures %}
+      <div class="capture-grid">
+        {% for capture in captures %}
+        <article class="capture">
+          <img src="/images/{{ capture.id }}" alt="Frame received {{ capture.received_at }}" loading="lazy">
+          <div class="meta">{{ capture.received_at.replace('T', ' ') }} UTC</div>
+          <div class="meta">{{ settings.camera_labels.get(capture.device_id, capture.device_id) }} · {{ capture.image_type }}</div>
+          <span class="pill">{% if capture.annotated %}Labeled{% else %}{{ capture.review_state }}{% endif %}</span>
+          <div class="actions">
+            <a class="button-link secondary" href="/annotate/{{ capture.id }}">{% if capture.annotated %}Edit labels{% else %}Annotate{% endif %}</a>
+            <form method="post" action="/images/captures/{{ capture.id }}/review?state=keep"><button type="submit">Keep</button></form>
+            <form method="post" action="/images/captures/{{ capture.id }}/review?state=discard"><button class="secondary" type="submit">Discard</button></form>
+          </div>
+        </article>
+        {% endfor %}
+      </div>
+      {% else %}<section class="empty"><h2>No frames in this view</h2><p>As camera images arrive, they’ll appear here for review and labeling.</p></section>{% endif %}
+    </section>
+  </main>
+  <footer>YOLO exports are separate for each camera. This page refreshes periodically while new frames are collected.</footer>
+  <script>
+    const themeSelect=document.querySelector('#theme-select');
+    themeSelect.value=document.documentElement.dataset.theme||'mauve';
+    themeSelect.addEventListener('change',()=>{document.documentElement.dataset.theme=themeSelect.value;try{localStorage.setItem('bunnycam-theme',themeSelect.value)}catch(_){}});
+    setInterval(()=>location.reload(),30000);
+  </script>
+</body>
+</html>

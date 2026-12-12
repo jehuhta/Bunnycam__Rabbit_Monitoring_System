@@ -268,9 +268,26 @@ def capture_row(capture_id: str):
 
 
 @app.get("/", response_class=HTMLResponse)
+@app.get("/dashboard", response_class=HTMLResponse)
+def dashboard(request: Request):
+    settings = get_settings()
+    return templates.TemplateResponse(
+        request=request,
+        name="index.html",
+        context={
+            "settings": settings,
+            "cameras": camera_status(settings),
+            "storage": storage_status(settings["low_storage_percent"]),
+            "format_age": format_age,
+            "format_bytes": format_bytes,
+        },
+    )
+
+
+@app.get("/annotations", response_class=HTMLResponse)
 @app.get("/images", response_class=HTMLResponse)
 @app.get("/images/", response_class=HTMLResponse)
-def gallery(
+def annotation_queue(
     request: Request,
     state: str = Query(default="all", pattern="^(all|new|keep|discard)$"),
 ):
@@ -304,20 +321,16 @@ def gallery(
 
     settings = get_settings()
     cameras = camera_status(settings)
-    storage = storage_status(settings["low_storage_percent"])
 
     return templates.TemplateResponse(
         request=request,
-        name="index.html",
+        name="annotations.html",
         context={
             "captures": captures,
             "state": state,
             "counts": {key: counts.get(key, 0) for key in ("new", "keep", "discard")},
             "settings": settings,
             "cameras": cameras,
-            "storage": storage,
-            "format_age": format_age,
-            "format_bytes": format_bytes,
             "annotated_counts": annotated_counts,
         },
     )
@@ -613,7 +626,7 @@ def review(capture_id: str, state: str = Query(pattern="^(keep|discard)$")):
         db.commit()
     if result.rowcount == 0:
         raise HTTPException(status_code=404, detail="Image not found")
-    return RedirectResponse(url="/", status_code=303)
+    return RedirectResponse(url="/annotations", status_code=303)
 
 
 @app.get("/healthz")
