@@ -27,6 +27,7 @@
     .stage img { display:block; width:100%; height:auto; border-radius:8px; }
     canvas { position:absolute; inset:0; width:100%; height:100%; touch-action:none; cursor:crosshair; }
     canvas:focus { outline:3px solid var(--accent); outline-offset:3px; }
+    .keyboard-capture { position:fixed; left:-10000px; top:0; width:1px; height:1px; opacity:0; }
     .message { min-height:1.5rem; color:var(--success); } .message.error { color:var(--error); }
     .legend { display:flex; gap:1rem; flex-wrap:wrap; color:var(--muted); font-size:.9rem; }
     .dot { display:inline-block; width:.7rem; height:.7rem; border-radius:50%; margin-right:.3rem; }
@@ -42,7 +43,6 @@
     <div class="toolbar" style="margin-bottom:.75rem">
       {% if previous_url %}<a class="button-link secondary-link" id="previous" href="{{ previous_url }}">← Previous</a>{% else %}<button type="button" class="secondary" disabled>← Previous</button>{% endif %}
       {% if next_url %}<a class="button-link secondary-link" id="next" href="{{ next_url }}">Next →</a>{% else %}<button type="button" class="secondary" disabled>Next →</button>{% endif %}
-      <a class="button-link secondary-link" href="{{ queue_url }}">Back to queue</a>
     </div>
     <div class="toolbar" aria-label="Annotation controls">
       <button type="button" class="selected" data-class="0">Aune · 1</button>
@@ -53,10 +53,12 @@
       <button type="button" id="save">Save labels</button>
       <button type="button" id="save-next">Save &amp; next</button>
       <button type="button" class="secondary" id="discard-next">Discard &amp; next</button>
+      <button type="button" class="secondary" id="focus-hotkeys">Enable keyboard shortcuts</button>
     </div>
     <div class="legend"><span><i class="dot" style="background:#f38ba8"></i>Aune</span><span><i class="dot" style="background:#89b4fa"></i>Dippi</span><span id="current-class">Drawing: Aune</span><span id="box-count">0 boxes</span></div>
-    <p class="muted" style="margin-top:.6rem"><kbd>←</kbd>/<kbd>→</kbd> previous/next · hold <kbd>1</kbd> Aune · hold <kbd>2</kbd> Dippi · <kbd>R</kbd> Save &amp; next · <kbd>E</kbd> Discard &amp; next <span>(click the frame if shortcuts aren’t responding)</span></p>
-    <div class="stage"><img id="frame" src="/images/{{ capture.id }}" alt="Frame to annotate"><canvas id="overlay" tabindex="0" aria-label="Draw rabbit bounding boxes" aria-keyshortcuts="ArrowLeft ArrowRight 1 2 R E"></canvas></div>
+    <p class="muted" style="margin-top:.6rem"><kbd>←</kbd>/<kbd>→</kbd> previous/next · hold <kbd>1</kbd> Aune · hold <kbd>2</kbd> Dippi · <kbd>R</kbd> Save &amp; next · <kbd>E</kbd> Discard &amp; next</p>
+    <div class="stage"><img id="frame" src="/images/{{ capture.id }}" alt="Frame to annotate"><canvas id="overlay" aria-label="Draw rabbit bounding boxes"></canvas></div>
+    <input id="keyboard-capture" class="keyboard-capture" type="text" autocomplete="off" tabindex="-1" aria-label="Keyboard shortcut input">
     <div id="message" class="message" role="status">Loading saved labels…</div>
   </section>
   <script>
@@ -64,6 +66,8 @@
     const advanceUrl = {{ advance_url|tojson }};
     const image = document.querySelector('#frame');
     const canvas = document.querySelector('#overlay');
+    const keyboardCapture = document.querySelector('#keyboard-capture');
+    const focusHotkeys = document.querySelector('#focus-hotkeys');
     const ctx = canvas.getContext('2d');
     const boxCount = document.querySelector('#box-count');
     const currentClass = document.querySelector('#current-class');
@@ -71,6 +75,11 @@
     const colors = ['#f38ba8', '#89b4fa'];
     let boxes = [], selectedClass = 0, selectedBox = -1, draft = null, dirty = false, pointerPosition = null;
     const classNames = ['Aune', 'Dippi'];
+    function focusKeyboardCapture() {
+      keyboardCapture.focus({preventScroll:true});
+      focusHotkeys.textContent = 'Keyboard shortcuts enabled';
+      message.textContent = 'Keyboard shortcuts ready: hold 1 or 2 to draw; R saves and advances.';
+    }
     function resizeCanvas() {
       if (!image.naturalWidth) return;
       canvas.width = image.naturalWidth;
@@ -109,7 +118,7 @@
     }
     canvas.addEventListener('pointerdown', event => {
       if (!canvas.width) return;
-      canvas.focus({preventScroll:true});
+      focusKeyboardCapture();
       const p = pointerPosition = point(event); selectedBox = boxes.findIndex(box => contains(box, p));
       if (selectedBox < 0) { draft = {kind:'pointer',class_id:selectedClass,startX:p.x,startY:p.y,x:p.x,y:p.y}; }
       canvas.setPointerCapture(event.pointerId); draw();
@@ -142,7 +151,7 @@
       chooseClass(classId);
       if (draft || !pointerPosition) return;
       draft = {kind:'keyboard',class_id:classId,startX:pointerPosition.x,startY:pointerPosition.y,x:pointerPosition.x,y:pointerPosition.y};
-      canvas.focus({preventScroll:true}); draw();
+      draw();
     }
     function numberClass(event) {
       const key = (event.key || '').toLowerCase(), code = event.code || '', codeNumber = event.keyCode;
@@ -200,9 +209,13 @@
       } catch (error) { message.textContent = error.message; message.classList.add('error'); }
     }
     document.querySelector('#discard-next').addEventListener('click', discardAndAdvance);
-    document.addEventListener('keydown', async event => {
+    focusHotkeys.addEventListener('click', focusKeyboardCapture);
+    document.addEventListener('pointerdown', event => {
+      if (!event.target.closest('button,a,input,select,textarea')) focusKeyboardCapture();
+    });
+    window.addEventListener('keydown', async event => {
       const active = document.activeElement;
-      if (event.ctrlKey || event.metaKey || event.altKey || active?.matches('input,textarea,select,[contenteditable="true"]')) return;
+      if (event.ctrlKey || event.metaKey || event.altKey || (active?.matches('input,textarea,select,[contenteditable="true"]') && active !== keyboardCapture)) return;
       if (event.repeat) return;
       const key = (event.key || '').toLowerCase();
       const code = event.code || '';
@@ -235,7 +248,7 @@
         await discardAndAdvance();
       }
     }, true);
-    document.addEventListener('keyup', event => {
+    window.addEventListener('keyup', event => {
       if (draft?.kind === 'keyboard' && numberClass(event) === (draft.class_id)) {
         event.preventDefault(); event.stopPropagation(); finishDraft();
       }
@@ -247,7 +260,7 @@
       boxes = (data.boxes || []).map(box => ({class_id:box.class_id,x_center:box.x_center,y_center:box.y_center,width:box.box_width,height:box.box_height}));
       dirty = false; message.textContent = data.annotated ? `Loaded ${boxes.length} saved box${boxes.length === 1 ? '' : 'es'}.` : 'Draw boxes around visible rabbits, or save this as an empty frame.';
       if (image.complete) resizeCanvas();
-      canvas.focus({preventScroll:true});
+      focusKeyboardCapture();
     }).catch(() => { message.textContent = 'Could not load saved labels.'; message.classList.add('error'); });
   </script>
 </body>
