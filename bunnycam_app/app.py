@@ -6,7 +6,11 @@ import secrets
 import sqlite3
 import io
 import json
+import hashlib
+import math
 import shutil
+import tempfile
+import zipfile
 from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
@@ -15,6 +19,7 @@ from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from PIL import Image, UnidentifiedImageError
+from starlette.background import BackgroundTask
 
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -72,6 +77,25 @@ def init_db() -> None:
             """CREATE TABLE IF NOT EXISTS app_settings (
                 setting_key TEXT PRIMARY KEY,
                 setting_value TEXT NOT NULL
+            )"""
+        )
+        db.execute(
+            """CREATE TABLE IF NOT EXISTS annotation_sets (
+                capture_id TEXT PRIMARY KEY,
+                updated_at TEXT NOT NULL,
+                FOREIGN KEY(capture_id) REFERENCES captures(id) ON DELETE CASCADE
+            )"""
+        )
+        db.execute(
+            """CREATE TABLE IF NOT EXISTS annotations (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                capture_id TEXT NOT NULL,
+                class_id INTEGER NOT NULL CHECK(class_id IN (0, 1)),
+                x_center REAL NOT NULL,
+                y_center REAL NOT NULL,
+                box_width REAL NOT NULL,
+                box_height REAL NOT NULL,
+                FOREIGN KEY(capture_id) REFERENCES captures(id) ON DELETE CASCADE
             )"""
         )
         for key, value in DEFAULT_SETTINGS.items():
@@ -235,6 +259,14 @@ def image_path_for(capture_id: str) -> Path:
     return path
 
 
+def capture_row(capture_id: str):
+    with closing(connect_db()) as db:
+        row = db.execute("SELECT * FROM captures WHERE id = ?", (capture_id,)).fetchone()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Image not found")
+    return row
+
+
 @app.get("/", response_class=HTMLResponse)
 @app.get("/images", response_class=HTMLResponse)
 @app.get("/images/", response_class=HTMLResponse)
@@ -257,6 +289,18 @@ def gallery(
                 "SELECT review_state, COUNT(*) AS count FROM captures GROUP BY review_state"
             ).fetchall()
         }
+        annotated_counts = {
+            row["device_id"]: row["count"]
+            for row in db.execute(
+                "SELECT c.device_id, COUNT(*) AS count FROM annotation_sets a "
+                "JOIN captures c ON c.id = a.capture_id GROUP BY c.device_id"
+            ).fetchall()
+        }
+        annotated_ids = {
+            row["capture_id"]
+            for row in db.execute("SELECT capture_id FROM annotation_sets").fetchall()
+        }
+    captures = [{**dict(row), "annotated": row["id"] in annotated_ids} for row in captures]
 
     settings = get_settings()
     cameras = camera_status(settings)
@@ -274,7 +318,154 @@ def gallery(
             "storage": storage,
             "format_age": format_age,
             "format_bytes": format_bytes,
+            "annotated_counts": annotated_counts,
         },
+    )
+
+
+@app.get("/annotate/{capture_id}", response_class=HTMLResponse)
+def annotate_page(request: Request, capture_id: str):
+    capture = capture_row(capture_id)
+    settings = get_settings()
+    return templates.TemplateResponse(
+        request=request,
+        name="annotate.html",
+        context={
+            "capture": capture,
+            "camera_label": settings["camera_labels"].get(capture["device_id"], capture["device_id"]),
+        },
+    )
+
+
+@app.get("/api/captures/{capture_id}/annotations")
+def read_annotations(capture_id: str):
+    capture_row(capture_id)
+    with closing(connect_db()) as db:
+        saved = db.execute(
+            "SELECT updated_at FROM annotation_sets WHERE capture_id = ?", (capture_id,)
+        ).fetchone()
+        boxes = db.execute(
+            "SELECT class_id, x_center, y_center, box_width, box_height "
+            "FROM annotations WHERE capture_id = ? ORDER BY id",
+            (capture_id,),
+        ).fetchall()
+    return {"annotated": saved is not None, "updated_at": saved["updated_at"] if saved else None, "boxes": [dict(box) for box in boxes]}
+
+
+@app.put("/api/captures/{capture_id}/annotations")
+async def save_annotations(capture_id: str, request: Request):
+    capture_row(capture_id)
+    try:
+        payload = await request.json()
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        raise HTTPException(status_code=400, detail="Expected JSON annotation data")
+    boxes = payload.get("boxes") if isinstance(payload, dict) else None
+    if not isinstance(boxes, list) or len(boxes) > 100:
+        raise HTTPException(status_code=422, detail="boxes must be a list with at most 100 entries")
+    cleaned = []
+    for box in boxes:
+        if not isinstance(box, dict):
+            raise HTTPException(status_code=422, detail="Each box must be an object")
+        class_id = box.get("class_id")
+        if isinstance(class_id, bool) or class_id not in (0, 1):
+            raise HTTPException(status_code=422, detail="class_id must be 0 (Aune) or 1 (Dippi)")
+        try:
+            coords = [float(box[key]) for key in ("x_center", "y_center", "width", "height")]
+        except (KeyError, TypeError, ValueError):
+            raise HTTPException(status_code=422, detail="Each box needs normalized center and size coordinates")
+        if not all(math.isfinite(value) for value in coords):
+            raise HTTPException(status_code=422, detail="Box coordinates must be finite numbers")
+        x_center, y_center, width, height = coords
+        if not (0 <= x_center <= 1 and 0 <= y_center <= 1 and 0 < width <= 1 and 0 < height <= 1):
+            raise HTTPException(status_code=422, detail="Box coordinates must be normalized between 0 and 1")
+        if x_center - width / 2 < 0 or x_center + width / 2 > 1 or y_center - height / 2 < 0 or y_center + height / 2 > 1:
+            raise HTTPException(status_code=422, detail="Boxes must stay within the image")
+        cleaned.append((capture_id, class_id, x_center, y_center, width, height))
+
+    now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    with closing(connect_db()) as db:
+        db.execute("BEGIN IMMEDIATE")
+        db.execute("DELETE FROM annotations WHERE capture_id = ?", (capture_id,))
+        db.executemany(
+            "INSERT INTO annotations (capture_id, class_id, x_center, y_center, box_width, box_height) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            cleaned,
+        )
+        db.execute(
+            "INSERT INTO annotation_sets (capture_id, updated_at) VALUES (?, ?) "
+            "ON CONFLICT(capture_id) DO UPDATE SET updated_at=excluded.updated_at",
+            (capture_id, now),
+        )
+        db.commit()
+    return {"ok": True, "annotated": True, "box_count": len(cleaned), "updated_at": now}
+
+
+@app.get("/datasets/export")
+def export_dataset(device: str):
+    device_id = clean_tag(device, "")
+    if not device_id or device_id != device:
+        raise HTTPException(status_code=400, detail="Invalid camera ID")
+    with closing(connect_db()) as db:
+        captures = db.execute(
+            "SELECT c.* FROM captures c JOIN annotation_sets a ON a.capture_id = c.id "
+            "WHERE c.device_id = ? ORDER BY c.received_at, c.id",
+            (device_id,),
+        ).fetchall()
+        label_rows = db.execute(
+            "SELECT n.capture_id, n.class_id, n.x_center, n.y_center, n.box_width, n.box_height "
+            "FROM annotations n JOIN annotation_sets a ON a.capture_id = n.capture_id "
+            "JOIN captures c ON c.id = n.capture_id WHERE c.device_id = ? ORDER BY n.id",
+            (device_id,),
+        ).fetchall()
+    if len(captures) < 2:
+        raise HTTPException(status_code=409, detail="Annotate at least two frames from this camera before exporting")
+
+    labels_by_capture: dict[str, list[str]] = {}
+    for row in label_rows:
+        labels_by_capture.setdefault(row["capture_id"], []).append(
+            f"{row['class_id']} {row['x_center']:.6f} {row['y_center']:.6f} {row['box_width']:.6f} {row['box_height']:.6f}"
+        )
+    splits = {"train": [], "val": []}
+    for capture in captures:
+        split = "val" if hashlib.sha256(capture["id"].encode()).digest()[0] % 5 == 0 else "train"
+        splits[split].append(capture)
+    if not splits["val"]:
+        splits["val"].append(splits["train"].pop())
+    if not splits["train"]:
+        splits["train"].append(splits["val"].pop())
+
+    temp = tempfile.NamedTemporaryFile(prefix="bunnycam-dataset-", suffix=".zip", delete=False)
+    archive_path = temp.name
+    temp.close()
+    try:
+        with zipfile.ZipFile(archive_path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+            for split, split_captures in splits.items():
+                for capture in split_captures:
+                    source = IMAGE_DIR / capture["filename"]
+                    if not source.is_file():
+                        continue
+                    base = Path(capture["filename"]).stem
+                    archive.write(source, f"images/{split}/{base}.jpg")
+                    label_text = "\n".join(labels_by_capture.get(capture["id"], []))
+                    archive.writestr(f"labels/{split}/{base}.txt", label_text)
+            archive.writestr(
+                "dataset.yaml",
+                "path: .\ntrain: images/train\nval: images/val\n"
+                "names:\n  0: Aune\n  1: Dippi\ntask: detect\n",
+            )
+            archive.writestr(
+                "README.txt",
+                f"Camera-specific Bunnycam dataset for {device_id}.\n"
+                "Review the train/validation split before training; frames are assigned deterministically by image ID.\n",
+            )
+    except Exception:
+        Path(archive_path).unlink(missing_ok=True)
+        raise
+    return FileResponse(
+        archive_path,
+        media_type="application/zip",
+        filename=f"bunnycam-{device_id}-dataset.zip",
+        background=BackgroundTask(os.unlink, archive_path),
     )
 
 

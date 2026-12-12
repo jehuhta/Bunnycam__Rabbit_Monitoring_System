@@ -8,10 +8,15 @@ A small Raspberry Pi web app for receiving ESP32 JPEG frames, checking camera an
 - USB/filesystem capacity, free space, mount point, and a configurable low-space warning threshold.
 - Per-box display names, quiet-hour preferences, and brief, extended, and optional overstay thresholds in seconds.
 - Keep/discard review queue for collected images.
+- Manual Aune/Dippi bounding-box labeling and camera-specific YOLO dataset export.
 
 Catppuccin Mauve is the default theme; Light and Dark are also available. Theme choice is saved in the browser.
 
 Quiet hours, visit thresholds, and the optional overstay-warning setting are saved preferences for the future detection and alert system. They do not affect alerts yet because rabbit detection and notifications have not been implemented. The dashboard's last-seen area is a placeholder until the new detector can write rabbit sightings.
+
+## Building a training dataset
+
+Choose **Annotate** on a captured frame, select Aune or Dippi, and drag a box around each visible rabbit. Saving with no boxes marks a reviewed frame as a negative example. From the collected frames section, export a ZIP for each camera; the archive contains YOLO `images/`, `labels/`, and `dataset.yaml` files. The current export uses a deterministic image-ID split for train and validation, so inspect it before training and avoid treating the validation result as final when frames are near-duplicates.
 
 ## Run locally
 

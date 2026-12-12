@@ -61,6 +61,8 @@
     nav a[aria-current="page"] { background:var(--accent-soft); font-weight:700; }
     button { border:0; border-radius:8px; padding:.55rem .85rem; background:var(--accent); color:var(--accent-text); font:inherit; cursor:pointer; }
     button.secondary { background:var(--secondary); color:var(--text); }
+    .button-link { display:inline-block; border-radius:8px; padding:.45rem .65rem; background:var(--accent); color:var(--accent-text); text-decoration:none; white-space:nowrap; }
+    .button-link.secondary-link { background:var(--secondary); color:var(--text); }
     input,select { color:var(--text); background:var(--input-bg); font:inherit; padding:.4rem .5rem; border:1px solid var(--border); border-radius:6px; max-width:100%; }
     .theme-picker { margin:0; white-space:nowrap; }
     .theme-picker select { margin-left:.35rem; }
@@ -162,7 +164,18 @@
     </details>
 
     <section class="panel">
-      <div class="filters"><div><h2>Collected frames</h2><p class="muted">Review useful frames for the new dataset. The page checks for updates every 30 seconds.</p></div></div>
+      <div class="filters">
+        <div><h2>Collected frames</h2><p class="muted">Review useful frames and annotate rabbits for training. The page checks for updates every 30 seconds.</p></div>
+        <div class="actions">
+          {% for camera in cameras %}
+            {% if annotated_counts.get(camera.device_id, 0) >= 2 %}
+              <a class="button-link" href="/datasets/export?device={{ camera.device_id }}">Export {{ camera.label }} dataset</a>
+            {% else %}
+              <span class="meta">{{ camera.label }} export: annotate 2+ frames</span>
+            {% endif %}
+          {% endfor %}
+        </div>
+      </div>
       {% if captures %}
       <div class="captures" style="margin-top:1rem">
         {% for capture in captures %}
@@ -172,6 +185,7 @@
           <div class="meta">Camera: {{ settings.camera_labels.get(capture.device_id, capture.device_id) }} · Type: {{ capture.image_type }}</div>
           <span class="pill">{{ capture.review_state }}</span>
           <div class="actions">
+            <a class="button-link secondary-link" href="/annotate/{{ capture.id }}">{% if capture.annotated %}Edit labels{% else %}Annotate{% endif %}</a>
             <form method="post" action="/images/captures/{{ capture.id }}/review?state=keep"><button type="submit">Keep</button></form>
             <form method="post" action="/images/captures/{{ capture.id }}/review?state=discard"><button class="secondary" type="submit">Discard</button></form>
           </div>
