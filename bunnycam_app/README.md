@@ -6,10 +6,12 @@ A small Raspberry Pi web app for receiving ESP32 JPEG frames, checking camera an
 
 - Latest frame and upload freshness for each camera; camera status is configurable.
 - USB/filesystem capacity, free space, mount point, and a configurable low-space warning threshold.
-- Per-box display names, quiet-hour preferences, and brief/extended visit duration thresholds.
+- Per-box display names, quiet-hour preferences, and brief, extended, and optional overstay thresholds in seconds.
 - Keep/discard review queue for collected images.
 
-Quiet hours and visit thresholds are saved preferences for the future detection and alert system. They do not suppress notifications yet because rabbit detection and notifications have not been implemented. Visit durations between the configured brief and extended thresholds remain unclassified.
+Catppuccin Mauve is the default theme; Light and Dark are also available. Theme choice is saved in the browser.
+
+Quiet hours, visit thresholds, and the optional overstay-warning setting are saved preferences for the future detection and alert system. They do not affect alerts yet because rabbit detection and notifications have not been implemented. The dashboard's last-seen area is a placeholder until the new detector can write rabbit sightings.
 
 ## Run locally
 

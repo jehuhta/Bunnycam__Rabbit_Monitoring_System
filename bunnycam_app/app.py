@@ -35,8 +35,10 @@ DEFAULT_CAMERA_PROFILE = {
     "quiet_enabled": False,
     "quiet_start": "22:00",
     "quiet_end": "06:00",
-    "brief_visit_minutes": 5,
-    "extended_visit_minutes": 20,
+    "brief_visit_seconds": 300,
+    "extended_visit_seconds": 1200,
+    "overstay_enabled": False,
+    "overstay_visit_seconds": 1800,
 }
 
 DATA_DIR.mkdir(parents=True, exist_ok=True)
@@ -108,9 +110,16 @@ def get_settings() -> dict:
         labels.setdefault(device, values.get(f"camera_label:{device}", device))
     profiles = {}
     for device in labels:
+        stored_profile = values.get(f"camera_profile:{device}", {})
+        if "brief_visit_minutes" in stored_profile:
+            stored_profile = dict(stored_profile)
+            stored_profile["brief_visit_seconds"] = int(stored_profile.pop("brief_visit_minutes")) * 60
+        if "extended_visit_minutes" in stored_profile:
+            stored_profile = dict(stored_profile)
+            stored_profile["extended_visit_seconds"] = int(stored_profile.pop("extended_visit_minutes")) * 60
         profiles[device] = {
             **DEFAULT_CAMERA_PROFILE,
-            **values.get(f"camera_profile:{device}", {}),
+            **stored_profile,
         }
     return {**settings, "camera_labels": labels, "camera_profiles": profiles}
 
@@ -309,15 +318,25 @@ async def save_settings(request: Request):
                 if not isinstance(value, str) or not re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d", value):
                     raise HTTPException(status_code=422, detail=f"{key} must be a 24-hour time")
                 clean_profile[key] = value
-        for key, low, high in (("brief_visit_minutes", 1, 120), ("extended_visit_minutes", 2, 240)):
+        if "overstay_enabled" in profile:
+            if not isinstance(profile["overstay_enabled"], bool):
+                raise HTTPException(status_code=422, detail="overstay_enabled must be true or false")
+            clean_profile["overstay_enabled"] = profile["overstay_enabled"]
+        for key, low, high in (
+            ("brief_visit_seconds", 1, 3600),
+            ("extended_visit_seconds", 2, 7200),
+            ("overstay_visit_seconds", 3, 14400),
+        ):
             if key in profile:
                 value = profile[key]
                 if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
                     raise HTTPException(status_code=422, detail=f"{key} must be between {low} and {high}")
                 clean_profile[key] = value
         merged = {**current["camera_profiles"][device_id], **clean_profile}
-        if merged["extended_visit_minutes"] <= merged["brief_visit_minutes"]:
+        if merged["extended_visit_seconds"] <= merged["brief_visit_seconds"]:
             raise HTTPException(status_code=422, detail="Extended visit must be longer than a brief visit")
+        if merged["overstay_enabled"] and merged["overstay_visit_seconds"] <= merged["extended_visit_seconds"]:
+            raise HTTPException(status_code=422, detail="Overstay threshold must be longer than an extended visit")
         updated[f"camera_profile:{device_id}"] = merged
 
     labels = payload.get("camera_labels", {})

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="mauve">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -116,7 +116,7 @@
           <div class="placeholder">Waiting for the first camera frame</div>
         {% endif %}
         <p class="meta">Camera {{ camera.device_id }} · Latest upload <span data-camera-age>{{ format_age(camera.age_seconds) }}</span></p>
-        <div class="metric"><strong>Rabbit sightings</strong><span class="muted">Waiting for the new detection model</span></div>
+        <div class="metric"><strong>Last rabbit seen</strong><span class="muted">Timer starts when the detection model records sightings</span></div>
       </article>
       {% endfor %}
     </section>
@@ -135,7 +135,7 @@
 
     <details class="panel" id="settings-panel">
       <summary><strong>Settings</strong> <span class="muted">Quiet hours, visit labels, and health thresholds</span></summary>
-      <p class="muted" style="margin-top:.8rem">Quiet hours prepare alert behavior; alerts are not active until rabbit detection is added. Visit duration labels also need the model to track a rabbit across frames.</p>
+      <p class="muted" style="margin-top:.8rem">Quiet hours and overstay warnings are saved for the future alert system. Last-seen timers and visit labels will work once the detection model records rabbit sightings across frames.</p>
       <div class="settings-grid">
         {% for camera in cameras %}
         {% set profile = settings.camera_profiles[camera.device_id] %}
@@ -145,9 +145,11 @@
           <label><input type="checkbox" data-quiet {% if profile.quiet_enabled %}checked{% endif %}> Enable quiet hours</label>
           <label>Quiet from <input type="time" data-start value="{{ profile.quiet_start }}"></label>
           <label>Quiet until <input type="time" data-end value="{{ profile.quiet_end }}"></label>
-          <label>Brief visit: up to <input type="number" data-brief min="1" max="120" value="{{ profile.brief_visit_minutes }}"> min</label>
-          <label>Extended visit: from <input type="number" data-extended min="2" max="240" value="{{ profile.extended_visit_minutes }}"> min</label>
-          <p class="meta">Durations between brief and extended remain unclassified.</p>
+          <label>Brief visit: up to <input type="number" data-brief-seconds min="1" max="3600" value="{{ profile.brief_visit_seconds }}"> sec</label>
+          <label>Extended visit: from <input type="number" data-extended-seconds min="2" max="7200" value="{{ profile.extended_visit_seconds }}"> sec</label>
+          <label><input type="checkbox" data-overstay-enabled {% if profile.overstay_enabled %}checked{% endif %}> Enable overstay warnings</label>
+          <label>Overstay after <input type="number" data-overstay-seconds min="3" max="14400" value="{{ profile.overstay_visit_seconds }}"> sec</label>
+          <p class="meta">Visits from the brief threshold up to the overstay threshold count as extended. Overstay warnings are off until enabled here and rabbit detection is connected.</p>
         </section>
         {% endfor %}
       </div>
@@ -183,7 +185,7 @@
   <footer>Frames and settings are stored on the Raspberry Pi. Bunny sightings and visit labels will remain unavailable until the new model is connected.</footer>
   <script>
     const themeSelect = document.querySelector('#theme-select');
-    themeSelect.value = document.documentElement.dataset.theme || 'light';
+    themeSelect.value = document.documentElement.dataset.theme || 'mauve';
     themeSelect.addEventListener('change', () => {
       document.documentElement.dataset.theme = themeSelect.value;
       try { localStorage.setItem('bunnycam-theme', themeSelect.value); } catch (_) {}
@@ -238,8 +240,10 @@
           quiet_enabled: box.querySelector('[data-quiet]').checked,
           quiet_start: box.querySelector('[data-start]').value,
           quiet_end: box.querySelector('[data-end]').value,
-          brief_visit_minutes: Number(box.querySelector('[data-brief]').value),
-          extended_visit_minutes: Number(box.querySelector('[data-extended]').value)
+          brief_visit_seconds: Number(box.querySelector('[data-brief-seconds]').value),
+          extended_visit_seconds: Number(box.querySelector('[data-extended-seconds]').value),
+          overstay_enabled: box.querySelector('[data-overstay-enabled]').checked,
+          overstay_visit_seconds: Number(box.querySelector('[data-overstay-seconds]').value)
         };
       });
       const payload = {
