@@ -70,9 +70,9 @@
           <img src="/images/{{ capture.id }}" alt="Frame received {{ capture.received_at }}" loading="lazy">
           <div class="meta">{{ capture.received_at.replace('T', ' ') }} UTC</div>
           <div class="meta">{{ settings.camera_labels.get(capture.device_id, capture.device_id) }} · {{ capture.image_type }}</div>
-          <span class="pill">{% if capture.annotated %}Labeled{% else %}{{ capture.review_state }}{% endif %}</span>
+          <span class="pill">{% if capture.review_state == 'discard' %}Discarded{% elif capture.annotated %}Labeled · kept{% else %}{{ capture.review_state }}{% endif %}</span>
           <div class="actions">
-            <a class="button-link secondary" href="/annotate/{{ capture.id }}">{% if capture.annotated %}Edit labels{% else %}Annotate{% endif %}</a>
+            <a class="button-link secondary" href="/annotate/{{ capture.id }}?state={{ state }}">{% if capture.annotated %}Edit labels{% else %}Annotate{% endif %}</a>
             <form method="post" action="/images/captures/{{ capture.id }}/review?state=keep"><button type="submit">Keep</button></form>
             <form method="post" action="/images/captures/{{ capture.id }}/review?state=discard"><button class="secondary" type="submit">Discard</button></form>
           </div>

@@ -296,7 +296,7 @@ def annotation_queue(
     if state != "all":
         sql += " WHERE review_state = ?"
         params = (state,)
-    sql += " ORDER BY received_at DESC LIMIT 200"
+    sql += " ORDER BY received_at DESC, id DESC LIMIT 1000"
 
     with closing(connect_db()) as db:
         captures = db.execute(sql, params).fetchall()
@@ -310,7 +310,7 @@ def annotation_queue(
             row["device_id"]: row["count"]
             for row in db.execute(
                 "SELECT c.device_id, COUNT(*) AS count FROM annotation_sets a "
-                "JOIN captures c ON c.id = a.capture_id GROUP BY c.device_id"
+                "JOIN captures c ON c.id = a.capture_id WHERE c.review_state = 'keep' GROUP BY c.device_id"
             ).fetchall()
         }
         annotated_ids = {
@@ -337,15 +337,38 @@ def annotation_queue(
 
 
 @app.get("/annotate/{capture_id}", response_class=HTMLResponse)
-def annotate_page(request: Request, capture_id: str):
+def annotate_page(
+    request: Request,
+    capture_id: str,
+    state: str = Query(default="all", pattern="^(all|new|keep|discard)$"),
+):
     capture = capture_row(capture_id)
     settings = get_settings()
+    sql = "SELECT id FROM captures"
+    params: tuple[str, ...] = ()
+    if state != "all":
+        sql += " WHERE review_state = ?"
+        params = (state,)
+    sql += " ORDER BY received_at DESC, id DESC LIMIT 1000"
+    with closing(connect_db()) as db:
+        image_ids = [row["id"] for row in db.execute(sql, params).fetchall()]
+    try:
+        current_index = image_ids.index(capture_id)
+    except ValueError:
+        image_ids.append(capture_id)
+        current_index = len(image_ids) - 1
+    previous_id = image_ids[current_index - 1] if current_index > 0 else None
+    next_id = image_ids[current_index + 1] if current_index + 1 < len(image_ids) else None
     return templates.TemplateResponse(
         request=request,
         name="annotate.html",
         context={
             "capture": capture,
             "camera_label": settings["camera_labels"].get(capture["device_id"], capture["device_id"]),
+            "state": state,
+            "previous_url": f"/annotate/{previous_id}?state={state}" if previous_id else None,
+            "next_url": f"/annotate/{next_id}?state={state}" if next_id else None,
+            "queue_url": f"/annotations?state={state}",
         },
     )
 
@@ -380,7 +403,7 @@ async def save_annotations(capture_id: str, request: Request):
         if not isinstance(box, dict):
             raise HTTPException(status_code=422, detail="Each box must be an object")
         class_id = box.get("class_id")
-        if isinstance(class_id, bool) or class_id not in (0, 1):
+        if type(class_id) is not int or class_id not in (0, 1):
             raise HTTPException(status_code=422, detail="class_id must be 0 (Aune) or 1 (Dippi)")
         try:
             coords = [float(box[key]) for key in ("x_center", "y_center", "width", "height")]
@@ -409,6 +432,7 @@ async def save_annotations(capture_id: str, request: Request):
             "ON CONFLICT(capture_id) DO UPDATE SET updated_at=excluded.updated_at",
             (capture_id, now),
         )
+        db.execute("UPDATE captures SET review_state = 'keep' WHERE id = ?", (capture_id,))
         db.commit()
     return {"ok": True, "annotated": True, "box_count": len(cleaned), "updated_at": now}
 
@@ -421,13 +445,13 @@ def export_dataset(device: str):
     with closing(connect_db()) as db:
         captures = db.execute(
             "SELECT c.* FROM captures c JOIN annotation_sets a ON a.capture_id = c.id "
-            "WHERE c.device_id = ? ORDER BY c.received_at, c.id",
+            "WHERE c.device_id = ? AND c.review_state = 'keep' ORDER BY c.received_at, c.id",
             (device_id,),
         ).fetchall()
         label_rows = db.execute(
             "SELECT n.capture_id, n.class_id, n.x_center, n.y_center, n.box_width, n.box_height "
             "FROM annotations n JOIN annotation_sets a ON a.capture_id = n.capture_id "
-            "JOIN captures c ON c.id = n.capture_id WHERE c.device_id = ? ORDER BY n.id",
+            "JOIN captures c ON c.id = n.capture_id WHERE c.device_id = ? AND c.review_state = 'keep' ORDER BY n.id",
             (device_id,),
         ).fetchall()
     if len(captures) < 2:
