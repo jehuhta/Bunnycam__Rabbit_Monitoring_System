@@ -19,7 +19,7 @@ Quiet hours, visit thresholds, and the optional overstay-warning setting are sav
 
 Choose **Annotate** on a captured frame, select Aune or Dippi, and drag a box around each visible rabbit. Saving with no boxes marks a reviewed frame as a negative example and keeps it for training. Discarded frames are excluded from exports. From the Annotations tab, export a ZIP for each camera; the archive contains YOLO `images/`, `labels/`, and `dataset.yaml` files. The current export uses a deterministic image-ID split for train and validation, so inspect it before training and avoid treating the validation result as final when frames are near-duplicates.
 
-In the annotator, `←` / `→` moves through the current image filter, `1` selects Dippi, `2` selects Aune, `R` saves and advances, and `E` discards and advances. Matching **Save & next** and **Discard & next** buttons are also available.
+In the annotator, `←` / `→` moves through the current image filter. Hold `1` for Aune or `2` for Dippi, move the pointer to size the box, and release the key to finish it. `R` saves and advances; `E` discards and advances. Matching **Save & next** and **Discard & next** buttons are also available.
 
 ## Run locally
 

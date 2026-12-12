@@ -359,6 +359,9 @@ def annotate_page(
         current_index = len(image_ids) - 1
     previous_id = image_ids[current_index - 1] if current_index > 0 else None
     next_id = image_ids[current_index + 1] if current_index + 1 < len(image_ids) else None
+    previous_url = f"/annotate/{previous_id}?state={state}" if previous_id else None
+    next_url = f"/annotate/{next_id}?state={state}" if next_id else None
+    advance_url = next_url or (previous_url if state != "new" else None) or f"/annotations?state={state}"
     return templates.TemplateResponse(
         request=request,
         name="annotate.html",
@@ -366,8 +369,11 @@ def annotate_page(
             "capture": capture,
             "camera_label": settings["camera_labels"].get(capture["device_id"], capture["device_id"]),
             "state": state,
-            "previous_url": f"/annotate/{previous_id}?state={state}" if previous_id else None,
-            "next_url": f"/annotate/{next_id}?state={state}" if next_id else None,
+            "previous_url": previous_url,
+            "next_url": next_url,
+            "advance_url": advance_url,
+            "image_number": current_index + 1,
+            "image_total": len(image_ids),
             "queue_url": f"/annotations?state={state}",
         },
     )
