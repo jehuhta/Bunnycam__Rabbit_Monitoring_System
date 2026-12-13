@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import asyncio
 import re
 import secrets
 import sqlite3
@@ -11,7 +12,7 @@ import math
 import shutil
 import tempfile
 import zipfile
-from contextlib import closing
+from contextlib import asynccontextmanager, closing, suppress
 from datetime import datetime, time, timedelta, timezone
 from pathlib import Path
 from urllib.parse import urlencode
@@ -52,6 +53,7 @@ DEFAULT_SETTINGS = {
     "camera_stale_minutes": 3,
     "low_storage_percent": 15,
     "rabbit_alerts": DEFAULT_RABBIT_ALERTS,
+    "image_retention": {"enabled": False, "days": 30},
 }
 DEFAULT_CAMERA_PROFILE = {
     "quiet_enabled": False,
@@ -67,14 +69,64 @@ DATA_DIR.mkdir(parents=True, exist_ok=True)
 IMAGE_DIR.mkdir(parents=True, exist_ok=True)
 MODEL_DIR.mkdir(parents=True, exist_ok=True)
 
-app = FastAPI(title="Bunnycam Dataset Builder")
+async def retention_worker() -> None:
+    while True:
+        try:
+            await asyncio.to_thread(prune_expired_captures)
+        except Exception:
+            # Keep the web app available if storage cleanup encounters an error.
+            pass
+        await asyncio.sleep(3600)
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    task = asyncio.create_task(retention_worker())
+    try:
+        yield
+    finally:
+        task.cancel()
+        with suppress(asyncio.CancelledError):
+            await task
+
+
+app = FastAPI(title="Bunnycam Dataset Builder", lifespan=lifespan)
 templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
 
 
 def connect_db() -> sqlite3.Connection:
     db = sqlite3.connect(DB_PATH, timeout=10)
     db.row_factory = sqlite3.Row
+    db.execute("PRAGMA foreign_keys = ON")
     return db
+
+
+def prune_expired_captures() -> int:
+    retention = get_settings()["image_retention"]
+    if not retention["enabled"]:
+        return 0
+    cutoff = (datetime.now(timezone.utc) - timedelta(days=retention["days"])).isoformat(timespec="seconds")
+    with closing(connect_db()) as db:
+        expired = db.execute(
+            "SELECT id, filename FROM captures WHERE received_at < ?", (cutoff,)
+        ).fetchall()
+        if not expired:
+            return 0
+        removed_ids = []
+        for row in expired:
+            filename = row["filename"]
+            if Path(filename).name != filename:
+                continue
+            try:
+                (IMAGE_DIR / filename).unlink(missing_ok=True)
+            except OSError:
+                continue
+            removed_ids.append((row["id"],))
+        if not removed_ids:
+            return 0
+        db.executemany("DELETE FROM captures WHERE id = ?", removed_ids)
+        db.commit()
+    return len(removed_ids)
 
 
 def model_files() -> list[Path]:
@@ -834,6 +886,22 @@ async def save_settings(request: Request):
             updated[key] = value
 
     current = get_settings()
+    retention_payload = payload.get("image_retention")
+    if retention_payload is not None:
+        if not isinstance(retention_payload, dict):
+            raise HTTPException(status_code=422, detail="image_retention must be an object")
+        retention = dict(current["image_retention"])
+        if "enabled" in retention_payload:
+            if not isinstance(retention_payload["enabled"], bool):
+                raise HTTPException(status_code=422, detail="image retention enabled must be true or false")
+            retention["enabled"] = retention_payload["enabled"]
+        if "days" in retention_payload:
+            days = retention_payload["days"]
+            if isinstance(days, bool) or not isinstance(days, int) or not 1 <= days <= 3650:
+                raise HTTPException(status_code=422, detail="Image retention days must be between 1 and 3650")
+            retention["days"] = days
+        updated["image_retention"] = retention
+
     profiles = payload.get("camera_profiles", {})
     if not isinstance(profiles, dict):
         raise HTTPException(status_code=422, detail="camera_profiles must be an object")
@@ -933,7 +1001,8 @@ async def save_settings(request: Request):
             [(key, json.dumps(value)) for key, value in updated.items()],
         )
         db.commit()
-    return {"ok": True, "settings": get_settings()}
+    removed = await asyncio.to_thread(prune_expired_captures)
+    return {"ok": True, "settings": get_settings(), "expired_images_removed": removed}
 
 
 @app.get("/api/status")

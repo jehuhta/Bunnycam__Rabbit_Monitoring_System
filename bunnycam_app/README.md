@@ -19,6 +19,8 @@ Catppuccin Mauve is the default theme; Light and Dark are also available. Theme 
 
 Quiet hours, visit thresholds, overstay preferences, and rabbit warning/alert thresholds are saved settings for the future detection and alert system. Dashboard sighting timers stay empty until a detector posts results. Phone notifications are not configured yet.
 
+Automatic image cleanup is disabled by default. In Settings, enable it and choose an age in days to remove older image files and their annotations. When enabled, cleanup runs on save and hourly while the app is running.
+
 ## Building a training dataset
 
 Choose **Annotate** on a captured frame, select Aune or Dippi, and drag a box around each visible rabbit. Saving with no boxes marks a reviewed frame as a negative example and keeps it for training. Discarded frames are excluded from exports. From the Annotations tab, export a ZIP for each camera; it contains `images/train`, `images/val`, `labels/train`, `labels/val`, `dataset.yaml`, and a README with counts and a sample training command. Empty label files are included for negative examples. The current export uses a deterministic image-ID split for train and validation, so inspect it before training and avoid treating the validation result as final when frames are near-duplicates.
