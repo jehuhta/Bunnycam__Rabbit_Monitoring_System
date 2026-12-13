@@ -10,6 +10,7 @@ A small Raspberry Pi web app for receiving ESP32 JPEG frames, checking camera an
 - Per-box display names, quiet-hour preferences, and brief, extended, and optional overstay thresholds in seconds.
 - Keep/discard review queue for collected images.
 - Manual Aune/Dippi bounding-box labeling and camera-specific YOLO dataset export.
+- Versioned `.pt` model upload and selection from the dashboard. The selected checkpoint is stored for the future detector; inference is not connected yet.
 
 Catppuccin Mauve is the default theme; Light and Dark are also available. Theme choice is saved in the browser.
 
@@ -17,7 +18,9 @@ Quiet hours, visit thresholds, and the optional overstay-warning setting are sav
 
 ## Building a training dataset
 
-Choose **Annotate** on a captured frame, select Aune or Dippi, and drag a box around each visible rabbit. Saving with no boxes marks a reviewed frame as a negative example and keeps it for training. Discarded frames are excluded from exports. From the Annotations tab, export a ZIP for each camera; the archive contains YOLO `images/`, `labels/`, and `dataset.yaml` files. The current export uses a deterministic image-ID split for train and validation, so inspect it before training and avoid treating the validation result as final when frames are near-duplicates.
+Choose **Annotate** on a captured frame, select Aune or Dippi, and drag a box around each visible rabbit. Saving with no boxes marks a reviewed frame as a negative example and keeps it for training. Discarded frames are excluded from exports. From the Annotations tab, export a ZIP for each camera; it contains `images/train`, `images/val`, `labels/train`, `labels/val`, `dataset.yaml`, and a README with counts and a sample training command. Empty label files are included for negative examples. The current export uses a deterministic image-ID split for train and validation, so inspect it before training and avoid treating the validation result as final when frames are near-duplicates.
+
+Upload `.pt` checkpoints from the dashboard to add them to the model selector. Use versioned filenames such as `Model 0.01-Name_of_cool_model_Luna_chooses.pt`. Model files are stored under `BUNNYCAM_DATA_DIR/models`; selecting one records the intended checkpoint but does not run inference until the detector pipeline is connected.
 
 In the annotator, `1` selects Aune and `2` selects Dippi; use the left mouse button to drag a box. `R` resets all boxes, Space saves and advances, and `E` discards and advances. `←` / `→` moves through the current image filter. Matching buttons are also available.
 

@@ -26,9 +26,12 @@ from starlette.background import BackgroundTask
 BASE_DIR = Path(__file__).resolve().parent
 DATA_DIR = Path(os.environ.get("BUNNYCAM_DATA_DIR", BASE_DIR / "data")).expanduser()
 IMAGE_DIR = DATA_DIR / "images"
+MODEL_DIR = DATA_DIR / "models"
 DB_PATH = DATA_DIR / "bunnycam.sqlite3"
 MAX_IMAGE_BYTES = 10 * 1024 * 1024
+MAX_MODEL_BYTES = 1024 * 1024 * 1024
 ID_PATTERN = re.compile(r"[^A-Za-z0-9_-]")
+MODEL_NAME_PATTERN = re.compile(r"Model [0-9]+\.[0-9]+-[A-Za-z0-9_]+\.pt", re.IGNORECASE)
 DEFAULT_CAMERAS = {
     "bunnycam-cam-1": "Box 1",
     "bunnycam-cam-2": "Box 2",
@@ -49,6 +52,7 @@ DEFAULT_CAMERA_PROFILE = {
 
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 IMAGE_DIR.mkdir(parents=True, exist_ok=True)
+MODEL_DIR.mkdir(parents=True, exist_ok=True)
 
 app = FastAPI(title="Bunnycam Dataset Builder")
 templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
@@ -58,6 +62,31 @@ def connect_db() -> sqlite3.Connection:
     db = sqlite3.connect(DB_PATH, timeout=10)
     db.row_factory = sqlite3.Row
     return db
+
+
+def model_files() -> list[Path]:
+    return sorted(
+        (path for path in MODEL_DIR.iterdir() if path.is_file() and MODEL_NAME_PATTERN.fullmatch(path.name)),
+        key=lambda path: path.name.casefold(),
+    )
+
+
+def model_entries() -> list[dict]:
+    return [
+        {"filename": model.name, "label": model.stem, "size_bytes": model.stat().st_size}
+        for model in model_files()
+    ]
+
+
+def active_model_name() -> str | None:
+    with closing(connect_db()) as db:
+        row = db.execute(
+            "SELECT setting_value FROM app_settings WHERE setting_key = 'active_model'"
+        ).fetchone()
+    if row is None:
+        return None
+    name = json.loads(row["setting_value"])
+    return name if name and (MODEL_DIR / name).is_file() else None
 
 
 def init_db() -> None:
@@ -279,6 +308,8 @@ def dashboard(request: Request):
             "settings": settings,
             "cameras": camera_status(settings),
             "storage": storage_status(settings["low_storage_percent"]),
+            "models": model_entries(),
+            "active_model": active_model_name(),
             "format_age": format_age,
             "format_bytes": format_bytes,
         },
@@ -495,8 +526,9 @@ def export_dataset(device: str):
             "JOIN captures c ON c.id = n.capture_id WHERE c.device_id = ? AND c.review_state = 'keep' ORDER BY n.id",
             (device_id,),
         ).fetchall()
+    captures = [capture for capture in captures if (IMAGE_DIR / capture["filename"]).is_file()]
     if len(captures) < 2:
-        raise HTTPException(status_code=409, detail="Annotate at least two frames from this camera before exporting")
+        raise HTTPException(status_code=409, detail="Keep at least two available, annotated frames from this camera before exporting")
 
     labels_by_capture: dict[str, list[str]] = {}
     for row in label_rows:
@@ -517,11 +549,12 @@ def export_dataset(device: str):
     temp.close()
     try:
         with zipfile.ZipFile(archive_path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+            for split in ("train", "val"):
+                archive.writestr(f"images/{split}/", "")
+                archive.writestr(f"labels/{split}/", "")
             for split, split_captures in splits.items():
                 for capture in split_captures:
                     source = IMAGE_DIR / capture["filename"]
-                    if not source.is_file():
-                        continue
                     base = Path(capture["filename"]).stem
                     archive.write(source, f"images/{split}/{base}.jpg")
                     label_text = "\n".join(labels_by_capture.get(capture["id"], []))
@@ -529,12 +562,18 @@ def export_dataset(device: str):
             archive.writestr(
                 "dataset.yaml",
                 "path: .\ntrain: images/train\nval: images/val\n"
-                "names:\n  0: Aune\n  1: Dippi\ntask: detect\n",
+                "names:\n  0: Aune\n  1: Dippi\nnc: 2\ntask: detect\n",
             )
+            empty_count = sum(not labels_by_capture.get(capture["id"]) for capture in captures)
             archive.writestr(
                 "README.txt",
                 f"Camera-specific Bunnycam dataset for {device_id}.\n"
-                "Review the train/validation split before training; frames are assigned deterministically by image ID.\n",
+                f"Images: {len(captures)} total; {len(splits['train'])} train; {len(splits['val'])} validation.\n"
+                f"Frames with no rabbit boxes (negative examples): {empty_count}.\n"
+                "Class IDs: 0 = Aune, 1 = Dippi. Empty label files are intentional negative examples.\n"
+                "The split is deterministic by image ID; review it for near-duplicate frames before training.\n\n"
+                "Unzip this archive, then train with Ultralytics from the extracted directory, for example:\n"
+                "yolo detect train model=yolo11n.pt data=dataset.yaml imgsz=640 epochs=100\n",
             )
     except Exception:
         Path(archive_path).unlink(missing_ok=True)
@@ -545,6 +584,75 @@ def export_dataset(device: str):
         filename=f"bunnycam-{device_id}-dataset.zip",
         background=BackgroundTask(os.unlink, archive_path),
     )
+
+
+@app.get("/api/models")
+def get_models():
+    return {
+        "models": model_entries(),
+        "active_model": active_model_name(),
+        "inference": "not_connected",
+    }
+
+
+@app.put("/api/models/upload")
+async def upload_model(request: Request, filename: str = Query()):
+    if not MODEL_NAME_PATTERN.fullmatch(filename):
+        raise HTTPException(
+            status_code=400,
+            detail="Model files must be named like Model 0.01-Name_of_cool_model_Luna_chooses.pt",
+        )
+    target = MODEL_DIR / filename
+    if target.exists():
+        raise HTTPException(status_code=409, detail="A model with that name already exists")
+    content_length = request.headers.get("content-length")
+    if content_length and content_length.isdigit() and int(content_length) > MAX_MODEL_BYTES:
+        raise HTTPException(status_code=413, detail="Model file exceeds the 1 GiB upload limit")
+
+    temporary_path: Path | None = None
+    total_bytes = 0
+    try:
+        with tempfile.NamedTemporaryFile(prefix=".model-upload-", suffix=".tmp", dir=MODEL_DIR, delete=False) as temp:
+            temporary_path = Path(temp.name)
+            async for chunk in request.stream():
+                total_bytes += len(chunk)
+                if total_bytes > MAX_MODEL_BYTES:
+                    raise HTTPException(status_code=413, detail="Model file exceeds the 1 GiB upload limit")
+                temp.write(chunk)
+        if total_bytes == 0:
+            raise HTTPException(status_code=400, detail="Uploaded model file is empty")
+        try:
+            os.link(temporary_path, target)
+        except FileExistsError as exc:
+            raise HTTPException(status_code=409, detail="A model with that name already exists") from exc
+        return {"ok": True, "filename": filename, "size_bytes": total_bytes}
+    finally:
+        if temporary_path is not None:
+            temporary_path.unlink(missing_ok=True)
+
+
+@app.post("/api/models/active")
+async def select_active_model(request: Request):
+    try:
+        payload = await request.json()
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        raise HTTPException(status_code=400, detail="Expected JSON model selection")
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=400, detail="Expected a model selection object")
+    filename = payload.get("filename") or None
+    if filename is not None:
+        if not isinstance(filename, str) or not MODEL_NAME_PATTERN.fullmatch(filename):
+            raise HTTPException(status_code=422, detail="Invalid model filename")
+        if not (MODEL_DIR / filename).is_file():
+            raise HTTPException(status_code=404, detail="Model file not found")
+    with closing(connect_db()) as db:
+        db.execute(
+            "INSERT INTO app_settings (setting_key, setting_value) VALUES ('active_model', ?) "
+            "ON CONFLICT(setting_key) DO UPDATE SET setting_value=excluded.setting_value",
+            (json.dumps(filename),),
+        )
+        db.commit()
+    return {"ok": True, "active_model": filename, "inference": "not_connected"}
 
 
 @app.post("/api/settings")
