@@ -8,9 +8,9 @@
     try { const t=localStorage.getItem('bunnycam-theme'); if(['light','dark','mauve'].includes(t)) document.documentElement.dataset.theme=t; } catch (_) {}
   </script>
   <style>
-    :root { color-scheme:light; --page:#f3f5f2; --text:#202820; --panel:#fff; --border:#dfe5dc; --muted:#657066; --soft:#f5f7f4; --soft2:#edf1eb; --accent:#28663f; --accent-text:#fff; --link:#285f3b; --accent-soft:#e8f1e8; --secondary:#657066; --input:#fff; --pill:#ccd5ca; --positive:#17663a; --positive-bg:#e7f5eb; --preview:#172019; font:15px/1.5 system-ui,sans-serif; background:var(--page); color:var(--text); }
-    :root[data-theme="dark"] { color-scheme:dark; --page:#17191f; --text:#e5e7ee; --panel:#22252d; --border:#353944; --muted:#a2a8b5; --soft:#292d36; --soft2:#252a33; --accent:#3f8f5a; --accent-text:#fff; --link:#a7deb5; --accent-soft:#26392d; --secondary:#515966; --input:#191c23; --pill:#414753; --positive:#a7e4b7; --positive-bg:#243b2c; --preview:#12151a; }
-    :root[data-theme="mauve"] { color-scheme:dark; --page:#1e1e2e; --text:#cdd6f4; --panel:#181825; --border:#45475a; --muted:#a6adc8; --soft:#313244; --soft2:#242436; --accent:#cba6f7; --accent-text:#1e1e2e; --link:#cba6f7; --accent-soft:#313244; --secondary:#585b70; --input:#1e1e2e; --pill:#585b70; --positive:#a6e3a1; --positive-bg:#26382d; --preview:#11111b; }
+    :root { color-scheme:light; --page:#f3f5f2; --text:#202820; --panel:#fff; --border:#dfe5dc; --muted:#657066; --soft:#f5f7f4; --soft2:#edf1eb; --accent:#28663f; --accent-text:#fff; --link:#285f3b; --accent-soft:#e8f1e8; --secondary:#e4e9e4; --secondary-border:#879487; --input:#fff; --pill:#ccd5ca; --positive:#17663a; --positive-bg:#e7f5eb; --negative:#9b3024; --negative-bg:#fff0ed; --preview:#172019; font:15px/1.5 system-ui,sans-serif; background:var(--page); color:var(--text); }
+    :root[data-theme="dark"] { color-scheme:dark; --page:#17191f; --text:#e5e7ee; --panel:#22252d; --border:#353944; --muted:#a2a8b5; --soft:#292d36; --soft2:#252a33; --accent:#3f8f5a; --accent-text:#fff; --link:#a7deb5; --accent-soft:#26392d; --secondary:#515966; --secondary-border:#737b88; --input:#191c23; --pill:#414753; --positive:#a7e4b7; --positive-bg:#243b2c; --negative:#ffb4a8; --negative-bg:#472a2a; --preview:#12151a; }
+    :root[data-theme="mauve"] { color-scheme:dark; --page:#1e1e2e; --text:#cdd6f4; --panel:#181825; --border:#45475a; --muted:#a6adc8; --soft:#313244; --soft2:#242436; --accent:#cba6f7; --accent-text:#1e1e2e; --link:#cba6f7; --accent-soft:#313244; --secondary:#585b70; --secondary-border:#7d8098; --input:#1e1e2e; --pill:#585b70; --positive:#a6e3a1; --positive-bg:#26382d; --negative:#f38ba8; --negative-bg:#452a38; --preview:#11111b; }
     * { box-sizing:border-box; } body { max-width:1240px; margin:auto; padding:1.2rem; }
     header,.topline,.filters,.actions { display:flex; align-items:center; justify-content:space-between; gap:.7rem; flex-wrap:wrap; }
     h1,h2,p { margin-top:0; } h1 { margin-bottom:.1rem; } .muted,.meta,footer { color:var(--muted); }
@@ -20,15 +20,22 @@
     select,button { font:inherit; border-radius:8px; padding:.48rem .7rem; }
     select { color:var(--text); background:var(--input); border:1px solid var(--border); }
     button,.button-link { border:0; background:var(--accent); color:var(--accent-text); text-decoration:none; cursor:pointer; }
-    button.secondary,.button-link.secondary { background:var(--secondary); color:var(--text); }
+    button.secondary,.button-link.secondary { background:var(--secondary); color:var(--text); border:1px solid var(--secondary-border); }
     .panel { background:var(--panel); border:1px solid var(--border); border-radius:14px; padding:1rem; margin:1rem 0; }
     .subnav { margin:1.1rem 0; } .subnav a { font-size:.92rem; }
     .capture-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(240px,1fr)); gap:1rem; }
     .capture { margin:0; overflow:hidden; } .capture img { width:100%; aspect-ratio:4/3; object-fit:contain; background:var(--preview); border-radius:8px; }
     .meta { font-size:.88rem; margin:.4rem 0; overflow-wrap:anywhere; }
-    .pill { border:1px solid var(--pill); border-radius:99px; padding:.12rem .5rem; font-size:.8rem; }
+    .badges { display:flex; align-items:center; gap:.4rem; margin:.4rem 0; }
+    .pill { display:inline-flex; align-items:center; justify-content:center; min-height:1.55rem; border:1px solid var(--pill); border-radius:99px; padding:.12rem .5rem; font-size:.8rem; }
+    .review-new { color:var(--text); background:var(--soft2); }
+    .review-keep { color:var(--positive); background:var(--positive-bg); border-color:var(--positive); }
+    .review-discard { color:var(--negative); background:var(--negative-bg); border-color:var(--negative); }
+    .label-count.aune { color:#1e1e2e; background:#f38ba8; border-color:#f38ba8; min-width:1.8rem; }
+    .label-count.dippi { color:#1e1e2e; background:#89b4fa; border-color:#89b4fa; min-width:1.8rem; }
     .button-link { display:inline-block; padding:.45rem .65rem; border-radius:8px; white-space:nowrap; }
     .actions { justify-content:flex-start; margin-top:.6rem; } .actions form { margin:0; }
+    .actions button,.actions .button-link { background:var(--accent); color:var(--accent-text); border:0; }
     .empty { text-align:center; padding:3rem 1rem; color:var(--muted); }
     footer { margin:1.5rem 0; font-size:.85rem; }
     @media(max-width:520px) { body { padding:.75rem; } .panel { padding:.75rem; } }
@@ -70,7 +77,11 @@
           <img src="/images/{{ capture.id }}" alt="Frame received {{ capture.received_at }}" loading="lazy">
           <div class="meta">{{ capture.received_at.replace('T', ' ') }} UTC</div>
           <div class="meta">{{ settings.camera_labels.get(capture.device_id, capture.device_id) }} · {{ capture.image_type }}</div>
-          <span class="pill">{% if capture.review_state == 'discard' %}Discarded{% elif capture.annotated %}Labeled · kept{% else %}{{ capture.review_state }}{% endif %}</span>
+          <div class="badges" aria-label="Review and label counts">
+            <span class="pill review-{{ capture.review_state }}">{% if capture.review_state == 'keep' %}Kept{% elif capture.review_state == 'discard' %}Discarded{% else %}New{% endif %}</span>
+            <span class="pill label-count aune" title="Aune labels" aria-label="Aune labels: {{ capture.aune_count }}">{{ capture.aune_count }}</span>
+            <span class="pill label-count dippi" title="Dippi labels" aria-label="Dippi labels: {{ capture.dippi_count }}">{{ capture.dippi_count }}</span>
+          </div>
           <div class="actions">
             <a class="button-link secondary" href="/annotate/{{ capture.id }}?state={{ state }}">{% if capture.annotated %}Edit labels{% else %}Annotate{% endif %}</a>
             <form method="post" action="/images/captures/{{ capture.id }}/review?state=keep"><button type="submit">Keep</button></form>

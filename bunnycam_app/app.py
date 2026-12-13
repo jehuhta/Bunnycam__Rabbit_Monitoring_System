@@ -317,7 +317,20 @@ def annotation_queue(
             row["capture_id"]
             for row in db.execute("SELECT capture_id FROM annotation_sets").fetchall()
         }
-    captures = [{**dict(row), "annotated": row["id"] in annotated_ids} for row in captures]
+        label_counts: dict[str, dict[int, int]] = {}
+        for row in db.execute(
+            "SELECT capture_id, class_id, COUNT(*) AS count FROM annotations GROUP BY capture_id, class_id"
+        ).fetchall():
+            label_counts.setdefault(row["capture_id"], {0: 0, 1: 0})[row["class_id"]] = row["count"]
+    captures = [
+        {
+            **dict(row),
+            "annotated": row["id"] in annotated_ids,
+            "aune_count": label_counts.get(row["id"], {}).get(0, 0),
+            "dippi_count": label_counts.get(row["id"], {}).get(1, 0),
+        }
+        for row in captures
+    ]
 
     settings = get_settings()
     cameras = camera_status(settings)
