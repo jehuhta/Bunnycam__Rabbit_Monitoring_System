@@ -18,7 +18,7 @@ from pathlib import Path
 from urllib.parse import urlencode
 
 from fastapi import FastAPI, HTTPException, Query, Request
-from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 from PIL import Image, UnidentifiedImageError
 from starlette.background import BackgroundTask
@@ -665,6 +665,7 @@ def annotate_page(
             "previous_url": previous_url,
             "next_url": next_url,
             "advance_url": advance_url,
+            "saved_annotations": annotation_data(capture_id),
             "image_number": current_index + 1,
             "image_total": len(image_ids),
             "queue_url": queue_url,
@@ -675,6 +676,10 @@ def annotate_page(
 @app.get("/api/captures/{capture_id}/annotations")
 def read_annotations(capture_id: str):
     capture_row(capture_id)
+    return annotation_data(capture_id)
+
+
+def annotation_data(capture_id: str):
     with closing(connect_db()) as db:
         saved = db.execute(
             "SELECT updated_at FROM annotation_sets WHERE capture_id = ?", (capture_id,)
@@ -1162,7 +1167,10 @@ async def upload(request: Request, type: str = "unknown", device: str = "unknown
 
 @app.get("/images/{capture_id}")
 def image(capture_id: str):
-    return FileResponse(image_path_for(capture_id), media_type="image/jpeg")
+    return FileResponse(
+        image_path_for(capture_id), media_type="image/jpeg",
+        headers={"Cache-Control": "private, max-age=60"},
+    )
 
 
 @app.get("/assets/rabbit-illustrations.png")
@@ -1173,7 +1181,9 @@ def rabbit_illustrations():
 
 @app.post("/captures/{capture_id}/review")
 @app.post("/images/captures/{capture_id}/review")
+@app.post("/api/captures/{capture_id}/review")
 def review(
+    request: Request,
     capture_id: str,
     state: str = Query(pattern="^(keep|discard)$"),
     return_state: str = Query(default="all", pattern="^(all|new|keep|discard)$"),
@@ -1186,6 +1196,8 @@ def review(
         db.commit()
     if result.rowcount == 0:
         raise HTTPException(status_code=404, detail="Image not found")
+    if request.url.path.startswith("/api/"):
+        return Response(status_code=204)
     return_query = {"state": return_state}
     if device:
         return_query["device"] = device

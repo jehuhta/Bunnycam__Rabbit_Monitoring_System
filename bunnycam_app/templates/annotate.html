@@ -71,6 +71,7 @@
   <script>
     const captureId = {{ capture.id|tojson }};
     const advanceUrl = {{ advance_url|tojson }};
+    const advanceFrame = /^\/annotate\/([^?]+)/.exec(advanceUrl);
     const image = document.querySelector('#frame');
     const canvas = document.querySelector('#overlay');
     const keyboardCapture = document.querySelector('#keyboard-capture');
@@ -219,7 +220,7 @@
     async function discardAndAdvance() {
       message.textContent = 'Discarding frame…'; message.classList.remove('error');
       try {
-        const response = await fetch(`/images/captures/${captureId}/review?state=discard`, {method:'POST'});
+        const response = await fetch(`/api/captures/${captureId}/review?state=discard`, {method:'POST'});
         if (!response.ok) throw new Error('Could not discard frame');
         rememberScrollPosition();
         location.assign(advanceUrl);
@@ -269,12 +270,21 @@
     image.addEventListener('load', resizeCanvas);
     window.addEventListener('resize', draw);
     restoreScrollPosition();
-    fetch(`/api/captures/${captureId}/annotations`).then(response => response.json()).then(data => {
+    function preloadNextImage() {
+      if (!advanceFrame) return;
+      const nextImage = new Image();
+      nextImage.fetchPriority = 'low';
+      nextImage.src = `/images/${advanceFrame[1]}`;
+    }
+    if (image.complete) preloadNextImage();
+    else image.addEventListener('load', preloadNextImage, {once:true});
+    {
+      const data = {{ saved_annotations|tojson }};
       boxes = (data.boxes || []).map(box => ({class_id:box.class_id,x_center:box.x_center,y_center:box.y_center,width:box.box_width,height:box.box_height}));
       dirty = false; message.textContent = data.annotated ? `Loaded ${boxes.length} saved box${boxes.length === 1 ? '' : 'es'}.` : 'Draw boxes around visible rabbits, or save this as an empty frame.';
       if (image.complete) resizeCanvas();
       focusKeyboardCapture();
-    }).catch(() => { message.textContent = 'Could not load saved labels.'; message.classList.add('error'); });
+    }
   </script>
 </body>
 </html>
