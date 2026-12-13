@@ -160,9 +160,10 @@
 
       <section class="panel" aria-labelledby="retention-title">
         <h2 id="retention-title">Automatic image cleanup</h2>
-        <label><input id="retention-enabled" type="checkbox" {% if settings.image_retention.enabled %}checked{% endif %}> Enable automatic deletion of old pictures</label>
-        <label>Delete pictures older than <input type="number" id="retention-days" min="1" max="3650" value="{{ settings.image_retention.days }}"> days</label>
-        <p class="note">When enabled, saving this setting immediately removes expired pictures and their annotations from the dataset. Cleanup then runs automatically once an hour.</p>
+        <label><input id="retention-enabled" type="checkbox" {% if settings.image_retention.enabled %}checked{% endif %}> Enable automatic deletion of unreviewed pictures</label>
+        <label>Delete unreviewed pictures older than <input type="number" id="retention-days" min="1" max="3650" value="{{ settings.image_retention.days }}"> days</label>
+        <label><input id="discard-cleanup" type="checkbox" {% if settings.image_retention.discard_enabled %}checked{% endif %}> Delete discarded pictures after 8 hours</label>
+        <p class="note">Kept pictures and their annotations are exempt from automatic cleanup. Cleanup runs when you save settings and once an hour.</p>
       </section>
       <button type="submit">Save settings</button>
       <span class="notice" id="save-message" role="status" aria-live="polite"></span>
@@ -245,6 +246,7 @@
         low_storage_percent:Number(document.querySelector('#low-storage').value),
         image_retention:{
           enabled:document.querySelector('#retention-enabled').checked,
+          discard_enabled:document.querySelector('#discard-cleanup').checked,
           days:Number(document.querySelector('#retention-days').value)
         },
         rabbit_alerts:{

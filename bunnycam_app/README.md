@@ -21,7 +21,7 @@ Quiet hours, visit thresholds, overstay preferences, and rabbit warning/alert th
 
 The dashboard also groups detector frames into visit sessions (90 seconds between frames starts a new visit) and plots visits from the previous 30 days by local start time and observed duration. A single-frame visit has a zero-second observed span. The chart remains empty until sightings are recorded.
 
-Automatic image cleanup is disabled by default. In Settings, enable it and choose an age in days to remove older image files and their annotations. When enabled, cleanup runs on save and hourly while the app is running.
+Automatic image cleanup is disabled by default. Settings can expire unreviewed frames by age in days, or delete discarded frames eight hours after discard. Existing discarded frames get an eight-hour grace period from the upgrade. Kept frames and their annotations are exempt. Cleanup runs on save and hourly while the app is running.
 
 ## Building a training dataset
 

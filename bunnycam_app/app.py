@@ -53,7 +53,7 @@ DEFAULT_SETTINGS = {
     "camera_stale_minutes": 3,
     "low_storage_percent": 15,
     "rabbit_alerts": DEFAULT_RABBIT_ALERTS,
-    "image_retention": {"enabled": False, "days": 30},
+    "image_retention": {"enabled": False, "days": 30, "discard_enabled": False},
 }
 DEFAULT_CAMERA_PROFILE = {
     "quiet_enabled": False,
@@ -105,13 +105,19 @@ def connect_db() -> sqlite3.Connection:
 
 
 def prune_expired_captures() -> int:
-    retention = get_settings()["image_retention"]
-    if not retention["enabled"]:
-        return 0
-    cutoff = (datetime.now(timezone.utc) - timedelta(days=retention["days"])).isoformat(timespec="seconds")
     with closing(connect_db()) as db:
+        db.execute("BEGIN IMMEDIATE")
+        stored = db.execute(
+            "SELECT setting_value FROM app_settings WHERE setting_key = 'image_retention'"
+        ).fetchone()
+        retention = json.loads(stored[0]) if stored else DEFAULT_SETTINGS["image_retention"]
+        now = datetime.now(timezone.utc)
         expired = db.execute(
-            "SELECT id, filename FROM captures WHERE received_at < ?", (cutoff,)
+            """SELECT id, filename FROM captures
+               WHERE (? AND review_state = 'new' AND received_at < ?)
+                  OR (? AND review_state = 'discard' AND discarded_at <= ?)""",
+            (retention["enabled"], (now - timedelta(days=retention["days"])).isoformat(timespec="seconds"),
+             retention.get("discard_enabled", False), (now - timedelta(hours=8)).isoformat(timespec="seconds")),
         ).fetchall()
         if not expired:
             return 0
@@ -176,6 +182,12 @@ def init_db() -> None:
                     CHECK (review_state IN ('new', 'keep', 'discard'))
             )"""
         )
+        if "discarded_at" not in {row["name"] for row in db.execute("PRAGMA table_info(captures)")}:
+            db.execute("ALTER TABLE captures ADD COLUMN discarded_at TEXT")
+            db.execute(
+                "UPDATE captures SET discarded_at = ? WHERE review_state = 'discard'",
+                (datetime.now(timezone.utc).isoformat(timespec="seconds"),),
+            )
         db.execute(
             "CREATE INDEX IF NOT EXISTS idx_captures_device_received "
             "ON captures(device_id, received_at DESC, id DESC)"
@@ -736,7 +748,7 @@ async def save_annotations(capture_id: str, request: Request):
             "ON CONFLICT(capture_id) DO UPDATE SET updated_at=excluded.updated_at",
             (capture_id, now),
         )
-        db.execute("UPDATE captures SET review_state = 'keep' WHERE id = ?", (capture_id,))
+        db.execute("UPDATE captures SET review_state = 'keep', discarded_at = NULL WHERE id = ?", (capture_id,))
         db.commit()
     return {"ok": True, "annotated": True, "box_count": len(cleaned), "updated_at": now}
 
@@ -918,6 +930,10 @@ async def save_settings(request: Request):
             if not isinstance(retention_payload["enabled"], bool):
                 raise HTTPException(status_code=422, detail="image retention enabled must be true or false")
             retention["enabled"] = retention_payload["enabled"]
+        if "discard_enabled" in retention_payload:
+            if not isinstance(retention_payload["discard_enabled"], bool):
+                raise HTTPException(status_code=422, detail="Discard cleanup must be true or false")
+            retention["discard_enabled"] = retention_payload["discard_enabled"]
         if "days" in retention_payload:
             days = retention_payload["days"]
             if isinstance(days, bool) or not isinstance(days, int) or not 1 <= days <= 3650:
@@ -1191,7 +1207,10 @@ def review(
 ):
     with closing(connect_db()) as db:
         result = db.execute(
-            "UPDATE captures SET review_state = ? WHERE id = ?", (state, capture_id)
+            """UPDATE captures SET review_state = ?, discarded_at =
+                CASE WHEN ? = 'discard' THEN COALESCE(discarded_at, ?) ELSE NULL END
+                WHERE id = ?""",
+            (state, state, datetime.now(timezone.utc).isoformat(timespec="seconds"), capture_id),
         )
         db.commit()
     if result.rowcount == 0:
