@@ -31,7 +31,7 @@ DB_PATH = DATA_DIR / "bunnycam.sqlite3"
 MAX_IMAGE_BYTES = 10 * 1024 * 1024
 MAX_MODEL_BYTES = 1024 * 1024 * 1024
 ID_PATTERN = re.compile(r"[^A-Za-z0-9_-]")
-MODEL_NAME_PATTERN = re.compile(r"Model [0-9]+\.[0-9]+-[A-Za-z0-9_]+\.pt", re.IGNORECASE)
+MODEL_NAME_PATTERN = re.compile(r"Model ([0-9]+)\.([0-9]+)-([A-Za-z0-9_]+)\.pt", re.IGNORECASE)
 DEFAULT_CAMERAS = {
     "bunnycam-cam-1": "Box 1",
     "bunnycam-cam-2": "Box 2",
@@ -65,9 +65,14 @@ def connect_db() -> sqlite3.Connection:
 
 
 def model_files() -> list[Path]:
+    def version_key(path: Path) -> tuple[int, int, str]:
+        match = MODEL_NAME_PATTERN.fullmatch(path.name)
+        assert match is not None
+        return int(match.group(1)), int(match.group(2)), match.group(3).casefold()
+
     return sorted(
         (path for path in MODEL_DIR.iterdir() if path.is_file() and MODEL_NAME_PATTERN.fullmatch(path.name)),
-        key=lambda path: path.name.casefold(),
+        key=version_key,
     )
 
 
