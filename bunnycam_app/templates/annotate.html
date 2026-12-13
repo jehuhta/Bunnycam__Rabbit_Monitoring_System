@@ -6,6 +6,14 @@
   <title>Annotate frame · Bunnycam</title>
   <script>
     try {
+      if (sessionStorage.getItem('bunnycam-annotate-scroll-y') !== null) {
+        document.documentElement.dataset.restoringScroll = 'true';
+        window.setTimeout(() => { delete document.documentElement.dataset.restoringScroll; }, 4000);
+      }
+    } catch (_) {}
+  </script>
+  <script>
+    try {
       const savedTheme = localStorage.getItem('bunnycam-theme');
       if (['light', 'dark', 'mauve'].includes(savedTheme)) document.documentElement.dataset.theme = savedTheme;
     } catch (_) {}
@@ -14,6 +22,7 @@
     :root { color-scheme:light; --page:#f3f5f2; --text:#202820; --panel:#fff; --border:#dfe5dc; --muted:#657066; --soft:#f5f7f4; --accent:#28663f; --accent-text:#fff; --secondary:#657066; --success:#17663a; --error:#9b3024; --input:#fff; font:15px/1.5 system-ui,sans-serif; background:var(--page); color:var(--text); }
     :root[data-theme="dark"] { color-scheme:dark; --page:#17191f; --text:#e5e7ee; --panel:#22252d; --border:#353944; --muted:#a2a8b5; --soft:#292d36; --accent:#3f8f5a; --accent-text:#fff; --secondary:#515966; --success:#a7e4b7; --error:#ffb4a8; --input:#191c23; }
     :root[data-theme="mauve"] { color-scheme:dark; --page:#1e1e2e; --text:#cdd6f4; --panel:#181825; --border:#45475a; --muted:#a6adc8; --soft:#313244; --accent:#cba6f7; --accent-text:#1e1e2e; --secondary:#585b70; --success:#a6e3a1; --error:#f38ba8; --input:#1e1e2e; }
+    html[data-restoring-scroll] body { visibility:hidden; }
     * { box-sizing:border-box; } body { max-width:1100px; margin:auto; padding:1.2rem; }
     h1 { margin:.2rem 0; } p { margin:.3rem 0 .8rem; color:var(--muted); }
     a { color:var(--accent); } .panel { padding:1rem; margin:1rem 0; border:1px solid var(--border); border-radius:14px; background:var(--panel); }
@@ -81,11 +90,19 @@
       const saved = sessionStorage.getItem(scrollKey);
       if (saved === null) return;
       const restore = () => {
-        requestAnimationFrame(() => window.scrollTo(0, Number(saved)));
-        sessionStorage.removeItem(scrollKey);
+        requestAnimationFrame(() => {
+          window.scrollTo(0, Number(saved));
+          requestAnimationFrame(() => {
+            sessionStorage.removeItem(scrollKey);
+            delete document.documentElement.dataset.restoringScroll;
+          });
+        });
       };
       if (image.complete && image.naturalHeight) restore();
-      else image.addEventListener('load', restore, {once:true});
+      else {
+        image.addEventListener('load', restore, {once:true});
+        image.addEventListener('error', restore, {once:true});
+      }
     }
     function resizeCanvas() {
       if (!image.naturalWidth) return;
@@ -273,12 +290,12 @@
     }, true);
     image.addEventListener('load', resizeCanvas);
     window.addEventListener('resize', draw);
+    restoreScrollPosition();
     fetch(`/api/captures/${captureId}/annotations`).then(response => response.json()).then(data => {
       boxes = (data.boxes || []).map(box => ({class_id:box.class_id,x_center:box.x_center,y_center:box.y_center,width:box.box_width,height:box.box_height}));
       dirty = false; message.textContent = data.annotated ? `Loaded ${boxes.length} saved box${boxes.length === 1 ? '' : 'es'}.` : 'Draw boxes around visible rabbits, or save this as an empty frame.';
       if (image.complete) resizeCanvas();
       focusKeyboardCapture();
-      restoreScrollPosition();
     }).catch(() => { message.textContent = 'Could not load saved labels.'; message.classList.add('error'); });
   </script>
 </body>
