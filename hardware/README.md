@@ -1,24 +1,28 @@
 # Bunnycam ESP32 camera enclosure
 
-`esp32_s3_ai_cam_v1_1_enclosure.scad` is a two-part closed enclosure and fixed-angle wall mount for the DFRobot DFR1154 ESP32-S3 AI Camera V1.1. The board is 42 × 42 mm with a 35 mm mounting-hole pattern. See [DFRobot's reference](https://wiki.dfrobot.com/dfr1154/) and [dimension drawing](https://dfimg.dfrobot.com/wiki/21147/DFR1154_esp32-s3-ai-camera-module_dimension_v1.pdf).
+`esp32_s3_ai_cam_v1_1_enclosure.scad` models a closed case and adjustable wall bracket for the DFRobot DFR1154 ESP32-S3 AI Camera V1.1. The board is 42 × 42 mm with a 35 mm mounting-hole pattern. See [DFRobot's reference](https://wiki.dfrobot.com/dfr1154/) and [dimension drawing](https://dfimg.dfrobot.com/wiki/21147/DFR1154_esp32-s3-ai-camera-module_dimension_v1.pdf).
 
-## Parts
+## Parts and angle adjustment
 
-- `rear`: housing, board standoffs, mounting flange, and cable/card access windows on all four sides.
-- `cover`: screw-on front cover with a flared camera opening for the wide-angle lens.
-- `fit_test`: small board outline and hole-pitch gauge to print before the full case.
-- `preview`: assembled view in OpenSCAD.
+- `rear`: board housing with indexed hinge sectors.
+- `cover`: screw-on front cover with a flared camera opening.
+- `bracket`: wall plate, hinge supports, and flexible detent tabs.
+- `fit_test`: board outline and hole-pitch gauge.
+- `preview`: assembled case and bracket. Set `angle_deg` to 0, 10, 20, 30, or 40 degrees.
 
-The camera board mounts lens-side toward the cover using four M2 × 16 mm screws. Four M2.5 × 8 mm screws hold the cover to its corner bosses. The rear flange has four 4.5 mm wall-screw holes and two cable-tie slots. The default pitch is 25°; change `tilt_deg` to set the camera angle before printing both units.
+The spring tabs click into the case's indexed sectors at five repeatable angles. M4 pivot screws with washers and locknuts clamp the position. To change it, loosen both pivot screws slightly, rotate the case until the detents seat at the desired click, then snug the screws. The wall plate uses four 4.5 mm screws. The case uses four M2 × 14 mm board screws and four M2.5 × 6 mm cover screws.
+
+The case is closed except for the camera aperture and one USB-C opening. Set `usb_side` to `"north"`, `"south"`, `"east"`, or `"west"` to put that opening on the board edge where the USB-C connector sits. Orient the board accordingly before assembly. Buttons and microSD are enclosed.
 
 ## Export and print
 
-In OpenSCAD, set `part` to `"fit_test"`, `"rear"`, or `"cover"`, render with F6, and export each as STL. The CLI can also render each part:
+In OpenSCAD, set `part` to `"fit_test"`, `"rear"`, `"cover"`, or `"bracket"`, render with F6, and export each as STL. CLI commands:
 
 ```sh
 openscad -o hardware/stl/esp32_s3_ai_cam_v1_1_fit_test.stl -D 'part="fit_test"' hardware/esp32_s3_ai_cam_v1_1_enclosure.scad
 openscad -o hardware/stl/esp32_s3_ai_cam_v1_1_rear_case_mount.stl -D 'part="rear"' hardware/esp32_s3_ai_cam_v1_1_enclosure.scad
 openscad -o hardware/stl/esp32_s3_ai_cam_v1_1_front_cover.stl -D 'part="cover"' hardware/esp32_s3_ai_cam_v1_1_enclosure.scad
+openscad -o hardware/stl/esp32_s3_ai_cam_v1_1_wall_bracket.stl -D 'part="bracket"' hardware/esp32_s3_ai_cam_v1_1_enclosure.scad
 ```
 
-Print the fit gauge first. Print the rear housing with its mounting flange flat on the bed and the open side facing up; print the cover flat. PETG, four perimeters, and 25% infill are a reasonable starting point. The lens protrusion and connector placement should be checked against the actual board before making both final copies; adjust the case height or lens aperture if the lens touches the cover or the field of view is clipped.
+Print the fit gauge before the full case. Print the rear housing with its flat back on the bed, cover flat, and wall bracket with its wall plate flat on the bed. PETG, four perimeters, and 25% infill are starting points; the detent tabs need some flex, so avoid brittle material. Check the lens clearance, USB connector position, and detent engagement on one assembled prototype before printing the second camera's set.
