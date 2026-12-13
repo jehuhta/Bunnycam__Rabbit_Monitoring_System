@@ -39,7 +39,7 @@
     <p>{{ camera_label }} · Image {{ image_number }} of {{ image_total }} · {{ capture.received_at.replace('T', ' ') }} UTC</p>
   </header>
   <section class="panel">
-    <p>Draw with the mouse, or hold <kbd>1</kbd> for Aune / <kbd>2</kbd> for Dippi, move the pointer to size the box, then release the key. Click a box to select it. Saving with no boxes marks a frame as containing no visible rabbit.</p>
+    <p>Select a rabbit with the buttons or number keys, then drag with the left mouse button to draw its box. Click a box to select it. Saving with no boxes marks a frame as containing no visible rabbit.</p>
     <div class="toolbar" style="margin-bottom:.75rem">
       {% if previous_url %}<a class="button-link secondary-link" id="previous" href="{{ previous_url }}">← Previous</a>{% else %}<button type="button" class="secondary" disabled>← Previous</button>{% endif %}
       {% if next_url %}<a class="button-link secondary-link" id="next" href="{{ next_url }}">Next →</a>{% else %}<button type="button" class="secondary" disabled>Next →</button>{% endif %}
@@ -49,14 +49,14 @@
       <button type="button" class="secondary" data-class="1">Dippi · 2</button>
       <button type="button" class="secondary" id="undo">Undo last</button>
       <button type="button" class="secondary" id="remove">Remove selected</button>
-      <button type="button" class="secondary" id="clear">Clear all</button>
+      <button type="button" class="secondary" id="clear">Reset</button>
       <button type="button" id="save">Save labels</button>
       <button type="button" id="save-next">Save &amp; next</button>
       <button type="button" class="secondary" id="discard-next">Discard &amp; next</button>
       <button type="button" class="secondary" id="focus-hotkeys">Enable keyboard shortcuts</button>
     </div>
     <div class="legend"><span><i class="dot" style="background:#f38ba8"></i>Aune</span><span><i class="dot" style="background:#89b4fa"></i>Dippi</span><span id="current-class">Drawing: Aune</span><span id="box-count">0 boxes</span></div>
-    <p class="muted" style="margin-top:.6rem"><kbd>←</kbd>/<kbd>→</kbd> previous/next · hold <kbd>1</kbd> Aune · hold <kbd>2</kbd> Dippi · <kbd>R</kbd> Save &amp; next · <kbd>E</kbd> Discard &amp; next</p>
+    <p class="muted" style="margin-top:.6rem"><kbd>1</kbd> Aune · <kbd>2</kbd> Dippi · LMB drag draws a box · <kbd>R</kbd> Reset · <kbd>Space</kbd> Save &amp; next · <kbd>E</kbd> Discard &amp; next · <kbd>←</kbd>/<kbd>→</kbd> previous/next</p>
     <div class="stage"><img id="frame" src="/images/{{ capture.id }}" alt="Frame to annotate"><canvas id="overlay" aria-label="Draw rabbit bounding boxes"></canvas></div>
     <input id="keyboard-capture" class="keyboard-capture" type="text" autocomplete="off" tabindex="-1" aria-label="Keyboard shortcut input">
     <div id="message" class="message" role="status">Loading saved labels…</div>
@@ -78,7 +78,7 @@
     function focusKeyboardCapture() {
       keyboardCapture.focus({preventScroll:true});
       focusHotkeys.textContent = 'Keyboard shortcuts enabled';
-      message.textContent = 'Keyboard shortcuts ready: hold 1 or 2 to draw; R saves and advances.';
+      message.textContent = 'Keyboard shortcuts ready: 1 selects Aune, 2 selects Dippi, R resets, Space saves and advances.';
     }
     function resizeCanvas() {
       if (!image.naturalWidth) return;
@@ -129,13 +129,7 @@
       draft.x = p.x; draft.y = p.y; drawDraft();
     });
     canvas.addEventListener('pointerenter', event => { pointerPosition = point(event); });
-    canvas.addEventListener('pointerleave', () => { if (!draft || draft.kind !== 'keyboard') pointerPosition = null; });
-    window.addEventListener('pointermove', event => {
-      if (draft?.kind !== 'keyboard') return;
-      const rect = canvas.getBoundingClientRect();
-      const p = pointerPosition = {x:Math.min(1,Math.max(0,(event.clientX - rect.left) / rect.width)), y:Math.min(1,Math.max(0,(event.clientY - rect.top) / rect.height))};
-      draft.x = p.x; draft.y = p.y; drawDraft();
-    });
+    canvas.addEventListener('pointerleave', () => { pointerPosition = null; });
     function drawDraft() { draw(); }
     function finishDraft() {
       if (!draft) return;
@@ -147,12 +141,6 @@
     }
     canvas.addEventListener('pointerup', () => { if (draft?.kind === 'pointer') finishDraft(); });
     canvas.addEventListener('pointercancel', () => { if (draft?.kind === 'pointer') finishDraft(); });
-    function startKeyboardBox(classId) {
-      chooseClass(classId);
-      if (draft || !pointerPosition) return;
-      draft = {kind:'keyboard',class_id:classId,startX:pointerPosition.x,startY:pointerPosition.y,x:pointerPosition.x,y:pointerPosition.y};
-      draw();
-    }
     function numberClass(event) {
       const key = (event.key || '').toLowerCase(), code = event.code || '', codeNumber = event.keyCode;
       if (key === '1' || code === 'Digit1' || code === 'Numpad1' || codeNumber === 49 || codeNumber === 97) return 0;
@@ -172,7 +160,12 @@
     document.querySelectorAll('[data-class]').forEach(button => button.addEventListener('click', () => chooseClass(Number(button.dataset.class))));
     document.querySelector('#undo').addEventListener('click', () => { if (boxes.length) { boxes.pop(); dirty = true; } selectedBox = -1; draw(); });
     document.querySelector('#remove').addEventListener('click', () => { if (selectedBox >= 0) { boxes.splice(selectedBox,1); dirty = true; } selectedBox = -1; draw(); });
-    document.querySelector('#clear').addEventListener('click', () => { if (boxes.length) dirty = true; boxes = []; selectedBox = -1; draw(); });
+    function resetAnnotations() {
+      if (boxes.length) dirty = true;
+      boxes = []; selectedBox = -1; draft = null; draw();
+      message.textContent = 'All boxes reset.';
+    }
+    document.querySelector('#clear').addEventListener('click', resetAnnotations);
     async function saveAnnotations() {
       message.classList.remove('error'); message.textContent = 'Saving labels…';
       try {
@@ -233,12 +226,16 @@
       } else if (numberClass(event) === 0) {
         event.preventDefault();
         event.stopPropagation();
-        startKeyboardBox(0);
+        chooseClass(0);
       } else if (numberClass(event) === 1) {
         event.preventDefault();
         event.stopPropagation();
-        startKeyboardBox(1);
+        chooseClass(1);
       } else if (key === 'r' || code === 'KeyR' || keyCode === 82) {
+        event.preventDefault();
+        event.stopPropagation();
+        resetAnnotations();
+      } else if (key === ' ' || code === 'Space' || keyCode === 32) {
         event.preventDefault();
         event.stopPropagation();
         await saveAndAdvance();
@@ -248,12 +245,6 @@
         await discardAndAdvance();
       }
     }, true);
-    window.addEventListener('keyup', event => {
-      if (draft?.kind === 'keyboard' && numberClass(event) === (draft.class_id)) {
-        event.preventDefault(); event.stopPropagation(); finishDraft();
-      }
-    }, true);
-    window.addEventListener('blur', () => { if (draft?.kind === 'keyboard') finishDraft(); });
     image.addEventListener('load', resizeCanvas);
     window.addEventListener('resize', draw);
     fetch(`/api/captures/${captureId}/annotations`).then(response => response.json()).then(data => {
