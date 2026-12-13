@@ -7,10 +7,14 @@
 - `rear`: board housing with indexed hinge sectors.
 - `cover`: screw-on front cover with a flared camera opening.
 - `bracket`: wall plate, hinge supports, and flexible detent tabs.
+- `fixed_bracket`: wall plate with rigid locating pins that hold the housing at 20° downward.
 - `fit_test`: board outline and hole-pitch gauge.
-- `preview`: assembled case and bracket. Set `angle_deg` to 0, 10, 20, 30, or 40 degrees.
+- `preview`: assembled adjustable case and bracket. Set `angle_deg` to 0, 10, 20, 30, or 40 degrees.
+- `fixed_preview`: assembled fixed-downward wall mount.
 
 The spring tabs click into the case's indexed sectors at five repeatable angles. M4 pivot screws with washers and locknuts clamp the position. To change it, loosen both pivot screws slightly, rotate the case until the detents seat at the desired click, then snug the screws. The wall plate uses four 4.5 mm screws. The case uses four M2 × 14 mm board screws and four M2.5 × 6 mm cover screws.
+
+For a fixed installation, print `fixed_bracket` and assemble it with the rear case. Two rigid pins engage the selected angle's index holes, and a unique key tab prevents rotation. The default is 20° downward. To choose another fixed angle, change `fixed_angle` in the SCAD file and regenerate both parts together. Use M4 pivot screws with washers and locknuts as on the adjustable version.
 
 The case is closed except for the camera aperture and one USB-C opening. Set `usb_side` to `"north"`, `"south"`, `"east"`, or `"west"` to put that opening on the board edge where the USB-C connector sits. Orient the board accordingly before assembly. Buttons and microSD are enclosed.
 
@@ -23,6 +27,7 @@ openscad -o hardware/stl/esp32_s3_ai_cam_v1_1_fit_test.stl -D 'part="fit_test"' 
 openscad -o hardware/stl/esp32_s3_ai_cam_v1_1_rear_case_mount.stl -D 'part="rear"' hardware/esp32_s3_ai_cam_v1_1_enclosure.scad
 openscad -o hardware/stl/esp32_s3_ai_cam_v1_1_front_cover.stl -D 'part="cover"' hardware/esp32_s3_ai_cam_v1_1_enclosure.scad
 openscad -o hardware/stl/esp32_s3_ai_cam_v1_1_wall_bracket.stl -D 'part="bracket"' hardware/esp32_s3_ai_cam_v1_1_enclosure.scad
+openscad -o hardware/stl/esp32_s3_ai_cam_v1_1_fixed_down_bracket.stl -D 'part="fixed_bracket"' hardware/esp32_s3_ai_cam_v1_1_enclosure.scad
 ```
 
 Print the fit gauge before the full case. Print the rear housing with its flat back on the bed, cover flat, and wall bracket with its wall plate flat on the bed. PETG, four perimeters, and 25% infill are starting points; the detent tabs need some flex, so avoid brittle material. Check the lens clearance, USB connector position, and detent engagement on one assembled prototype before printing the second camera's set.

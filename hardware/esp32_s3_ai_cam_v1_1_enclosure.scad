@@ -6,6 +6,7 @@ part = "rear";
 board = 42;
 hole_pitch = 35;
 angle_deg = 20;             // selectable indexed angle: 0, 10, 20, 30, or 40
+fixed_angle = 20;           // fixed wall bracket's downward camera angle
 detent_angles = [0,10,20,30,40];
 usb_side = "south";         // orient board so its USB-C port faces this side
 outer = 60;
@@ -22,6 +23,7 @@ cover_screw_d = 2.8;
 pivot_z = 30;               // clearance from wall through the full tilt range
 detent_r = 24;
 sector_r = 29;
+lock_r = 34;
 wall_w = 76;
 wall_h = 94;
 
@@ -73,17 +75,29 @@ module rear() {
         for (side=[-1,1]) {
             multmatrix([[0,0,side,side*28.5],[1,0,0,0],[0,1,0,0],[0,0,0,1]])
             linear_extrude(height=4)
-                difference() {
-                    polygon(points=concat([[0,0]], [for (a=[-15:2:55]) [sector_r*sin(a),sector_r*cos(a)]]));
-                    circle(d=4.5);
-                    for (a=detent_angles)
-                        translate([detent_r*sin(a),detent_r*cos(a)]) circle(d=4.2);
+                union() {
+                    difference() {
+                        polygon(points=concat([[0,0]], [for (a=[-15:2:55]) [sector_r*sin(a),sector_r*cos(a)]]));
+                        circle(d=4.5);
+                        for (a=concat(detent_angles,[fixed_angle]))
+                            translate([detent_r*sin(a),detent_r*cos(a)]) circle(d=4.2);
+                    }
+                    // Unique radial key tab: the fixed bracket can only engage at fixed_angle.
+                    difference() {
+                        polygon(points=[
+                            [22*sin(fixed_angle)-3*cos(fixed_angle),22*cos(fixed_angle)+3*sin(fixed_angle)],
+                            [(lock_r+4)*sin(fixed_angle)-3*cos(fixed_angle),(lock_r+4)*cos(fixed_angle)+3*sin(fixed_angle)],
+                            [(lock_r+4)*sin(fixed_angle)+3*cos(fixed_angle),(lock_r+4)*cos(fixed_angle)-3*sin(fixed_angle)],
+                            [22*sin(fixed_angle)+3*cos(fixed_angle),22*cos(fixed_angle)-3*sin(fixed_angle)]
+                        ]);
+                        translate([lock_r*sin(fixed_angle),lock_r*cos(fixed_angle)]) circle(d=4.2);
+                    }
                 }
     }
 }
 }
 
-module bracket() {
+module bracket(flexible=true) {
     union() {
         // Wall plate; screw holes only (the electronics case itself has no extra openings).
         difference() {
@@ -93,16 +107,25 @@ module bracket() {
         // Two side cheeks support the hinge and leave the case edges clear.
         for (side=[-1,1]) {
             difference() {
-                translate([side*36.5,0,(3.7+pivot_z+31)/2]) cube([4,72,pivot_z+27.3],center=true);
+                translate([side*36.5,0,(3.7+pivot_z+38)/2]) cube([4,72,pivot_z+34.3],center=true);
                 translate([side*36.5,0,pivot_z]) rotate([0,90,0]) cylinder(h=6,d=4.5,center=true);
-                // Clearance slot leaves the detent beam free to flex from its root.
-                translate([side*36.5,-3.8,pivot_z+detent_r]) cube([4.2,15.2,4.0],center=true);
+                if (flexible)
+                    // Clearance slot leaves the adjustable detent beam free to flex.
+                    translate([side*36.5,-3.8,pivot_z+detent_r]) cube([4.2,15.2,4.0],center=true);
             }
-            // Compliant cantilever and rounded pin form the snap detent.
-            translate([side*35.3,-3.5,pivot_z+detent_r]) cube([1.6,15,3.2],center=true);
-            translate([side*36.2,5.3,pivot_z+detent_r]) cube([3.2,3,4],center=true);
-            translate([side*34.5,0,pivot_z+detent_r]) rotate([0,-side*90,0])
-                cylinder(h=3.2,d=3.6,center=false);
+            if (flexible) {
+                // Compliant cantilever and rounded pin form the snap detent.
+                translate([side*35.3,-3.5,pivot_z+detent_r]) cube([1.6,15,3.2],center=true);
+                translate([side*36.2,5.3,pivot_z+detent_r]) cube([3.2,3,4],center=true);
+                translate([side*34.5,0,pivot_z+detent_r]) rotate([0,-side*90,0])
+                    cylinder(h=3.2,d=3.6,center=false);
+            } else {
+                // Rigid pins and the unique case tab lock the chosen fixed angle.
+                translate([side*34.5,0,pivot_z+detent_r]) rotate([0,-side*90,0])
+                    cylinder(h=3.2,d=3.9,center=false);
+                translate([side*34.5,0,pivot_z+lock_r]) rotate([0,-side*90,0])
+                    cylinder(h=3.2,d=3.9,center=false);
+            }
         }
     }
 }
@@ -137,9 +160,16 @@ if (part == "rear") rear();
 else if (part == "cover") cover();
 else if (part == "fit_test") fit_test();
 else if (part == "bracket") bracket();
+else if (part == "fixed_bracket") bracket(false);
 else if (part == "preview") {
     color("dimgray") bracket();
     color("gray") translate([0,0,pivot_z]) rotate([angle_deg,0,0]) rear();
     color("silver") translate([0,0,pivot_z]) rotate([angle_deg,0,0])
+        translate([0,0,rear_thickness+body_height-cover_thickness]) cover();
+}
+else if (part == "fixed_preview") {
+    color("dimgray") bracket(false);
+    color("gray") translate([0,0,pivot_z]) rotate([fixed_angle,0,0]) rear();
+    color("silver") translate([0,0,pivot_z]) rotate([fixed_angle,0,0])
         translate([0,0,rear_thickness+body_height-cover_thickness]) cover();
 }
