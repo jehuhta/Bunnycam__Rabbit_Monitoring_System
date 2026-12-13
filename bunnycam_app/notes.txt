@@ -9,6 +9,11 @@ Sighting chart / visit tracking
 - Camera outages or failed uploads must not lower a rabbit's confidence. Tune the decay rate and thresholds against labeled footage.
 - Use smoothed visit start/end times for the dashboard scatter plot and visit summaries.
 
+SQLite write durability
+-----------------------
+- The app uses WAL with synchronous=NORMAL to keep writes responsive on the USB flash drive.
+- A sudden power loss can roll back the latest database transaction, but should leave the database consistent. The source frame remains available to relabel.
+
 Before relying on the Pi deployment
 -----------------------------------
 - Confirm the systemd service writes BUNNYCAM_DATA_DIR to the USB-backed persistent data directory.

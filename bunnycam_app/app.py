@@ -98,6 +98,9 @@ def connect_db() -> sqlite3.Connection:
     db = sqlite3.connect(DB_PATH, timeout=10)
     db.row_factory = sqlite3.Row
     db.execute("PRAGMA foreign_keys = ON")
+    # WAL + NORMAL avoids forcing the USB flash drive to sync on every small write.
+    # SQLite remains consistent after a crash, though the newest commit can roll back on power loss.
+    db.execute("PRAGMA synchronous = NORMAL")
     return db
 
 
@@ -201,6 +204,10 @@ def init_db() -> None:
                 box_height REAL NOT NULL,
                 FOREIGN KEY(capture_id) REFERENCES captures(id) ON DELETE CASCADE
             )"""
+        )
+        db.execute(
+            "CREATE INDEX IF NOT EXISTS idx_annotations_capture "
+            "ON annotations(capture_id, id)"
         )
         db.execute(
             """CREATE TABLE IF NOT EXISTS rabbit_sightings (
