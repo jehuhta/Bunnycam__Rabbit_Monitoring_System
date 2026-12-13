@@ -202,7 +202,7 @@
       sightingCanvas.width=Math.round(width*dpr);sightingCanvas.height=Math.round(height*dpr);
       sightingCtx.setTransform(dpr,0,0,dpr,0,0);
       const style=getComputedStyle(document.documentElement);
-      const text=style.getPropertyValue('--text').trim(),muted=style.getPropertyValue('--muted').trim(),grid=style.getPropertyValue('--border').trim();
+      const muted=style.getPropertyValue('--muted').trim(),grid=style.getPropertyValue('--border').trim();
       sightingCtx.clearRect(0,0,width,height);
       const plot={left:66,right:width-20,top:18,bottom:height-50};
       const plotWidth=plot.right-plot.left,plotHeight=plot.bottom-plot.top;
@@ -222,8 +222,6 @@
         sightingCtx.strokeStyle=grid;sightingCtx.beginPath();sightingCtx.moveTo(x,plot.top);sightingCtx.lineTo(x,plot.bottom);sightingCtx.stroke();
         sightingCtx.fillStyle=muted;sightingCtx.fillText(`${String(hour).padStart(2,'0')}:00`,x,plot.bottom+10);
       }
-      sightingCtx.fillStyle=text;sightingCtx.textAlign='left';sightingCtx.textBaseline='middle';sightingCtx.save();
-      sightingCtx.translate(15,plot.top+plotHeight/2);sightingCtx.rotate(-Math.PI/2);sightingCtx.textAlign='center';sightingCtx.fillText('Observed visit duration',0,0);sightingCtx.restore();
       if(rabbitArt.complete&&rabbitArt.naturalWidth){
         sightingVisits.forEach(visit=>{
           const crop=rabbitCrops[visit.rabbit_id];if(!crop)return;
