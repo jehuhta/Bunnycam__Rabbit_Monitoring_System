@@ -12,7 +12,7 @@ import shutil
 import tempfile
 import zipfile
 from contextlib import closing
-from datetime import datetime, timezone
+from datetime import datetime, time, timedelta, timezone
 from pathlib import Path
 from urllib.parse import urlencode
 
@@ -36,9 +36,22 @@ DEFAULT_CAMERAS = {
     "bunnycam-cam-1": "Box 1",
     "bunnycam-cam-2": "Box 2",
 }
+RABBIT_IDS = ("aune", "dippi")
+DEFAULT_RABBIT_ALERTS = {
+    "warning_color": "#f9e2af",
+    "alert_color": "#f38ba8",
+    "sleep_enabled": False,
+    "sleep_start": "22:00",
+    "sleep_end": "06:00",
+    "rabbits": {
+        "aune": {"warning_after_hours": 12, "alert_after_hours": 24},
+        "dippi": {"warning_after_hours": 12, "alert_after_hours": 24},
+    },
+}
 DEFAULT_SETTINGS = {
     "camera_stale_minutes": 3,
     "low_storage_percent": 15,
+    "rabbit_alerts": DEFAULT_RABBIT_ALERTS,
 }
 DEFAULT_CAMERA_PROFILE = {
     "quiet_enabled": False,
@@ -133,6 +146,20 @@ def init_db() -> None:
                 FOREIGN KEY(capture_id) REFERENCES captures(id) ON DELETE CASCADE
             )"""
         )
+        db.execute(
+            """CREATE TABLE IF NOT EXISTS rabbit_sightings (
+                capture_id TEXT NOT NULL,
+                rabbit_id TEXT NOT NULL CHECK (rabbit_id IN ('aune', 'dippi')),
+                detected_at TEXT NOT NULL,
+                confidence REAL NOT NULL CHECK (confidence >= 0 AND confidence <= 1),
+                PRIMARY KEY (capture_id, rabbit_id),
+                FOREIGN KEY(capture_id) REFERENCES captures(id) ON DELETE CASCADE
+            )"""
+        )
+        db.execute(
+            "CREATE INDEX IF NOT EXISTS idx_rabbit_sightings_latest "
+            "ON rabbit_sightings(rabbit_id, detected_at DESC, capture_id DESC)"
+        )
         for key, value in DEFAULT_SETTINGS.items():
             db.execute(
                 "INSERT OR IGNORE INTO app_settings (setting_key, setting_value) VALUES (?, ?)",
@@ -180,7 +207,14 @@ def get_settings() -> dict:
             **DEFAULT_CAMERA_PROFILE,
             **stored_profile,
         }
-    return {**settings, "camera_labels": labels, "camera_profiles": profiles}
+    alerts = dict(DEFAULT_RABBIT_ALERTS)
+    alerts.update(values.get("rabbit_alerts", {}))
+    saved_rabbits = values.get("rabbit_alerts", {}).get("rabbits", {})
+    alerts["rabbits"] = {
+        rabbit: {**DEFAULT_RABBIT_ALERTS["rabbits"][rabbit], **saved_rabbits.get(rabbit, {})}
+        for rabbit in RABBIT_IDS
+    }
+    return {**settings, "rabbit_alerts": alerts, "camera_labels": labels, "camera_profiles": profiles}
 
 
 def storage_status(low_percent: int) -> dict:
@@ -256,6 +290,85 @@ def camera_status(settings: dict) -> list[dict]:
     return cards
 
 
+def rabbit_status(settings: dict) -> list[dict]:
+    with closing(connect_db()) as db:
+        latest = {
+            rabbit_id: db.execute(
+                """SELECT rs.confidence, rs.detected_at, c.device_id
+                   FROM rabbit_sightings rs JOIN captures c ON c.id = rs.capture_id
+                   WHERE rs.rabbit_id = ? ORDER BY rs.detected_at DESC, rs.capture_id DESC LIMIT 1""",
+                (rabbit_id,),
+            ).fetchone()
+            for rabbit_id in RABBIT_IDS
+        }
+
+    now = datetime.now(timezone.utc)
+    alerts = settings["rabbit_alerts"]
+    rabbits = []
+    for rabbit_id in RABBIT_IDS:
+        sighting = latest[rabbit_id]
+        age_seconds = None
+        if sighting:
+            try:
+                seen_at = datetime.fromisoformat(sighting["detected_at"].replace("Z", "+00:00"))
+                if seen_at.tzinfo is None:
+                    seen_at = seen_at.replace(tzinfo=timezone.utc)
+                age_seconds = max(0, int((now - seen_at).total_seconds()))
+            except ValueError:
+                pass
+        threshold_age = age_seconds
+        if threshold_age is not None and alerts["sleep_enabled"]:
+            threshold_age = elapsed_outside_sleep(
+                seen_at, now, alerts["sleep_start"], alerts["sleep_end"]
+            )
+        profile = alerts["rabbits"][rabbit_id]
+        if age_seconds is None:
+            state = "unknown"
+        elif threshold_age >= profile["alert_after_hours"] * 3600:
+            state = "alert"
+        elif threshold_age >= profile["warning_after_hours"] * 3600:
+            state = "warning"
+        else:
+            state = "normal"
+        device_id = sighting["device_id"] if sighting else None
+        rabbits.append({
+            "rabbit_id": rabbit_id,
+            "label": rabbit_id.capitalize(),
+            "age_seconds": age_seconds,
+            "threshold_age_seconds": threshold_age,
+            "last_seen_at": sighting["detected_at"] if sighting else None,
+            "device_id": device_id,
+            "location": settings["camera_labels"].get(device_id, device_id) if device_id else None,
+            "confidence": sighting["confidence"] if sighting else None,
+            "state": state,
+            "warning_after_hours": profile["warning_after_hours"],
+            "alert_after_hours": profile["alert_after_hours"],
+        })
+    return rabbits
+
+
+def elapsed_outside_sleep(seen_at: datetime, now: datetime, sleep_start: str, sleep_end: str) -> int:
+    """Return elapsed seconds excluding the configured local sleep window each day."""
+    local_tz = now.astimezone().tzinfo
+    start_time = time.fromisoformat(sleep_start)
+    end_time = time.fromisoformat(sleep_end)
+    start_utc = seen_at.astimezone(timezone.utc)
+    end_utc = now.astimezone(timezone.utc)
+    paused_seconds = 0.0
+    day = seen_at.astimezone(local_tz).date() - timedelta(days=1)
+    last_day = now.astimezone(local_tz).date()
+    while day <= last_day:
+        quiet_start = datetime.combine(day, start_time, tzinfo=local_tz).astimezone(timezone.utc)
+        quiet_end_day = day + timedelta(days=1 if end_time <= start_time else 0)
+        quiet_end = datetime.combine(quiet_end_day, end_time, tzinfo=local_tz).astimezone(timezone.utc)
+        overlap_start = max(start_utc, quiet_start)
+        overlap_end = min(end_utc, quiet_end)
+        if overlap_end > overlap_start:
+            paused_seconds += (overlap_end - overlap_start).total_seconds()
+        day += timedelta(days=1)
+    return max(0, int((end_utc - start_utc).total_seconds() - paused_seconds))
+
+
 def format_age(seconds: int | None) -> str:
     if seconds is None:
         return "No frames received"
@@ -312,12 +425,24 @@ def dashboard(request: Request):
         context={
             "settings": settings,
             "cameras": camera_status(settings),
+            "rabbits": rabbit_status(settings),
             "storage": storage_status(settings["low_storage_percent"]),
             "models": model_entries(),
             "active_model": active_model_name(),
             "format_age": format_age,
             "format_bytes": format_bytes,
         },
+    )
+
+
+@app.get("/settings", response_class=HTMLResponse)
+def settings_page(request: Request):
+    settings = get_settings()
+    cameras = camera_status(settings)
+    return templates.TemplateResponse(
+        request=request,
+        name="settings.html",
+        context={"settings": settings, "cameras": cameras},
     )
 
 
@@ -368,6 +493,25 @@ def annotation_queue(
             "SELECT capture_id, class_id, COUNT(*) AS count FROM annotations GROUP BY capture_id, class_id"
         ).fetchall():
             label_counts.setdefault(row["capture_id"], {0: 0, 1: 0})[row["class_id"]] = row["count"]
+        stats_sql = """SELECT
+                COUNT(DISTINCT CASE WHEN a.capture_id IS NOT NULL THEN c.id END) AS reviewed_keep,
+                COUNT(DISTINCT CASE WHEN n.class_id = 0 THEN c.id END) AS aune_images,
+                COUNT(DISTINCT CASE WHEN n.class_id = 1 THEN c.id END) AS dippi_images,
+                COUNT(DISTINCT CASE WHEN a.capture_id IS NOT NULL AND n.capture_id IS NULL THEN c.id END) AS empty_images,
+                COUNT(DISTINCT CASE WHEN a.capture_id IS NULL THEN c.id END) AS unlabeled_keep
+            FROM captures c
+            LEFT JOIN annotation_sets a ON a.capture_id = c.id
+            LEFT JOIN annotations n ON n.capture_id = c.id
+            WHERE c.review_state = 'keep'"""
+        stats_params: tuple[str, ...] = ()
+        if device:
+            stats_sql += " AND c.device_id = ?"
+            stats_params = (device,)
+        stats_row = db.execute(stats_sql, stats_params).fetchone()
+        dataset_stats = dict(stats_row)
+        total_reviewed = dataset_stats["reviewed_keep"]
+        for key in ("aune_images", "dippi_images", "empty_images"):
+            dataset_stats[f"{key}_percent"] = round(dataset_stats[key] * 100 / total_reviewed, 1) if total_reviewed else 0
     captures = [
         {
             **dict(row),
@@ -392,6 +536,7 @@ def annotation_queue(
             "settings": settings,
             "cameras": cameras,
             "annotated_counts": annotated_counts,
+            "dataset_stats": dataset_stats,
         },
     )
 
@@ -729,6 +874,51 @@ async def save_settings(request: Request):
             raise HTTPException(status_code=422, detail="Camera labels must name a known camera and be 1–40 characters")
         updated[f"camera_label:{device_id}"] = label.strip()
 
+    alert_payload = payload.get("rabbit_alerts")
+    if alert_payload is not None:
+        if not isinstance(alert_payload, dict):
+            raise HTTPException(status_code=422, detail="rabbit_alerts must be an object")
+        alerts = dict(current["rabbit_alerts"])
+        for key in ("warning_color", "alert_color"):
+            if key in alert_payload:
+                value = alert_payload[key]
+                if not isinstance(value, str) or not re.fullmatch(r"#[0-9A-Fa-f]{6}", value):
+                    raise HTTPException(status_code=422, detail=f"{key} must be a six-digit hex color")
+                alerts[key] = value.lower()
+        for key in ("sleep_enabled",):
+            if key in alert_payload:
+                if not isinstance(alert_payload[key], bool):
+                    raise HTTPException(status_code=422, detail=f"{key} must be true or false")
+                alerts[key] = alert_payload[key]
+        for key in ("sleep_start", "sleep_end"):
+            if key in alert_payload:
+                value = alert_payload[key]
+                if not isinstance(value, str) or not re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d", value):
+                    raise HTTPException(status_code=422, detail=f"{key} must be a 24-hour time")
+                alerts[key] = value
+        if alerts["sleep_enabled"] and alerts["sleep_start"] == alerts["sleep_end"]:
+            raise HTTPException(status_code=422, detail="Sleep start and end times must be different")
+
+        rabbit_profiles = alert_payload.get("rabbits", {})
+        if not isinstance(rabbit_profiles, dict):
+            raise HTTPException(status_code=422, detail="rabbit_alerts.rabbits must be an object")
+        merged_profiles = dict(alerts["rabbits"])
+        for rabbit_id, profile in rabbit_profiles.items():
+            if rabbit_id not in RABBIT_IDS or not isinstance(profile, dict):
+                raise HTTPException(status_code=422, detail="Alert settings must belong to Aune or Dippi")
+            merged = dict(merged_profiles[rabbit_id])
+            for key in ("warning_after_hours", "alert_after_hours"):
+                if key in profile:
+                    value = profile[key]
+                    if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= 720:
+                        raise HTTPException(status_code=422, detail=f"{key} must be between 1 and 720 hours")
+                    merged[key] = value
+            if merged["alert_after_hours"] <= merged["warning_after_hours"]:
+                raise HTTPException(status_code=422, detail="Alert duration must be longer than warning duration")
+            merged_profiles[rabbit_id] = merged
+        alerts["rabbits"] = merged_profiles
+        updated["rabbit_alerts"] = alerts
+
     with closing(connect_db()) as db:
         db.executemany(
             "INSERT INTO app_settings (setting_key, setting_value) VALUES (?, ?) "
@@ -744,9 +934,47 @@ def status():
     settings = get_settings()
     return {
         "cameras": camera_status(settings),
+        "rabbits": rabbit_status(settings),
         "storage": storage_status(settings["low_storage_percent"]),
         "rabbit_detection": "not_configured",
     }
+
+
+@app.put("/api/captures/{capture_id}/detections")
+async def save_detections(capture_id: str, request: Request):
+    capture = capture_row(capture_id)
+    try:
+        payload = await request.json()
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        raise HTTPException(status_code=400, detail="Expected JSON detection data")
+    detections = payload.get("detections") if isinstance(payload, dict) else None
+    if not isinstance(detections, list) or len(detections) > 20:
+        raise HTTPException(status_code=422, detail="detections must be a list with at most 20 entries")
+    best: dict[str, float] = {}
+    for detection in detections:
+        if not isinstance(detection, dict):
+            raise HTTPException(status_code=422, detail="Each detection must be an object")
+        rabbit_id = detection.get("rabbit")
+        if not isinstance(rabbit_id, str) or rabbit_id.casefold() not in RABBIT_IDS:
+            raise HTTPException(status_code=422, detail="rabbit must be 'aune' or 'dippi'")
+        try:
+            confidence = float(detection["confidence"])
+        except (KeyError, TypeError, ValueError):
+            raise HTTPException(status_code=422, detail="Each detection needs a confidence from 0 to 1")
+        if not math.isfinite(confidence) or not 0 <= confidence <= 1:
+            raise HTTPException(status_code=422, detail="confidence must be from 0 to 1")
+        rabbit_id = rabbit_id.casefold()
+        best[rabbit_id] = max(confidence, best.get(rabbit_id, 0.0))
+
+    with closing(connect_db()) as db:
+        db.execute("BEGIN IMMEDIATE")
+        db.execute("DELETE FROM rabbit_sightings WHERE capture_id = ?", (capture_id,))
+        db.executemany(
+            "INSERT INTO rabbit_sightings (capture_id, rabbit_id, detected_at, confidence) VALUES (?, ?, ?, ?)",
+            [(capture_id, rabbit_id, capture["received_at"], confidence) for rabbit_id, confidence in best.items()],
+        )
+        db.commit()
+    return {"ok": True, "capture_id": capture_id, "detected": sorted(best)}
 
 
 @app.post("/upload")

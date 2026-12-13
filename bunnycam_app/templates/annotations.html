@@ -26,6 +26,11 @@
     .camera-filter { display:flex; align-items:center; gap:.6rem; margin:.8rem 0; }
     .camera-filter label { margin:0; font-weight:600; }
     .capture-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(240px,1fr)); gap:1rem; }
+    .dataset-stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:.65rem; margin:.9rem 0; }
+    .dataset-stat { padding:.75rem; border:1px solid var(--border); border-radius:10px; background:var(--soft); }
+    .dataset-stat strong { display:block; font-size:1.35rem; }
+    .dataset-stat.aune { border-color:#f38ba8; } .dataset-stat.dippi { border-color:#89b4fa; }
+    .stats-note { margin:0 0 .6rem; font-size:.86rem; }
     .capture { margin:0; overflow:hidden; } .capture img { width:100%; aspect-ratio:4/3; object-fit:contain; background:var(--preview); border-radius:8px; }
     .meta { font-size:.88rem; margin:.4rem 0; overflow-wrap:anywhere; }
     .badges { display:flex; align-items:center; gap:.4rem; margin:.4rem 0; }
@@ -47,7 +52,7 @@
   <header>
     <div><h1>Bunnycam</h1><p class="muted">Frame labeling and dataset export</p></div>
     <div class="topline">
-      <nav aria-label="Main tabs"><a href="/">Dashboard</a><a href="/annotations" aria-current="page">Annotations</a></nav>
+      <nav aria-label="Main tabs"><a href="/">Dashboard</a><a href="/annotations" aria-current="page">Annotations</a><a href="/settings">Settings</a></nav>
       <label>Theme <select id="theme-select"><option value="light">Light</option><option value="dark">Dark</option><option value="mauve">Catppuccin Mauve</option></select></label>
     </div>
   </header>
@@ -77,6 +82,17 @@
         </select>
         <noscript><button type="submit">Filter</button></noscript>
       </form>
+      <section aria-label="Kept dataset balance">
+        <h3>Kept dataset balance {% if device %}· {{ settings.camera_labels.get(device, device) }}{% else %}· both boxes{% endif %}</h3>
+        <div class="dataset-stats">
+          <div class="dataset-stat"><span class="muted">Reviewed kept frames</span><strong>{{ dataset_stats.reviewed_keep }}</strong></div>
+          <div class="dataset-stat aune"><span class="muted">Aune appears</span><strong>{{ dataset_stats.aune_images }}</strong><span class="muted">{{ dataset_stats.aune_images_percent }}%</span></div>
+          <div class="dataset-stat dippi"><span class="muted">Dippi appears</span><strong>{{ dataset_stats.dippi_images }}</strong><span class="muted">{{ dataset_stats.dippi_images_percent }}%</span></div>
+          <div class="dataset-stat"><span class="muted">No rabbit (negative)</span><strong>{{ dataset_stats.empty_images }}</strong><span class="muted">{{ dataset_stats.empty_images_percent }}%</span></div>
+        </div>
+        {% if dataset_stats.unlabeled_keep %}<p class="meta stats-note">{{ dataset_stats.unlabeled_keep }} kept frame{{ '' if dataset_stats.unlabeled_keep == 1 else 's' }} still need labels and are not included above.</p>{% endif %}
+        <p class="meta stats-note">Frames with both rabbits count in both rabbit totals; negative frames have no boxes.</p>
+      </section>
       <nav class="subnav" aria-label="Review state">
         <a href="/annotations?state=all{% if device %}&amp;device={{ device|urlencode }}{% endif %}" {% if state == 'all' %}aria-current="page"{% endif %}>All ({{ counts.new + counts.keep + counts.discard }})</a>
         <a href="/annotations?state=new{% if device %}&amp;device={{ device|urlencode }}{% endif %}" {% if state == 'new' %}aria-current="page"{% endif %}>New ({{ counts.new }})</a>

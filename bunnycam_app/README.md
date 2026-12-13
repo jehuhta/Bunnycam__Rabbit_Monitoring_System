@@ -4,17 +4,20 @@ A small Raspberry Pi web app for receiving ESP32 JPEG frames, checking camera an
 
 ## Dashboard features
 
-- Separate Dashboard and Annotations tabs for camera/storage health versus frame review and labeling.
+- Dashboard, Annotations, and Settings tabs for camera/sighting status, frame review/balance, and app preferences.
 - Auto-updating latest-frame previews and upload freshness for each camera; the dashboard checks for new frames every 5 seconds. The current ESP32 firmware sends stills about every 30 seconds, so previews are refreshed snapshots rather than continuous video.
+- Per-rabbit last-seen timers and warning/alert colors and thresholds. The detector is not connected yet; a future detector can report sightings to `PUT /api/captures/{capture_id}/detections`.
+- The annotation queue summarizes kept reviewed frames with Aune, Dippi, and empty-frame counts, including a per-camera filter. Frames with both rabbits count in each rabbit total; unlabeled kept frames are reported separately.
 - USB/filesystem capacity, free space, mount point, and a configurable low-space warning threshold.
 - Per-box display names, quiet-hour preferences, and brief, extended, and optional overstay thresholds in seconds.
+- Per-rabbit warning and alert durations and color choices. Phone notification delivery is not connected; ntfy is planned for after the detector is ready.
 - Keep/discard review queue for collected images.
 - Manual Aune/Dippi bounding-box labeling and camera-specific YOLO dataset export.
 - Versioned `.pt` model upload and selection from the dashboard. The selected checkpoint is stored for the future detector; inference is not connected yet.
 
 Catppuccin Mauve is the default theme; Light and Dark are also available. Theme choice is saved in the browser.
 
-Quiet hours, visit thresholds, and the optional overstay-warning setting are saved preferences for the future detection and alert system. They do not affect alerts yet because rabbit detection and notifications have not been implemented. The dashboard's last-seen area is a placeholder until the new detector can write rabbit sightings.
+Quiet hours, visit thresholds, overstay preferences, and rabbit warning/alert thresholds are saved settings for the future detection and alert system. Dashboard sighting timers stay empty until a detector posts results. Phone notifications are not configured yet.
 
 ## Building a training dataset
 

@@ -45,6 +45,17 @@
     .panel { background:var(--panel); border:1px solid var(--border); border-radius:14px; padding:1rem; margin:1rem 0; box-shadow:var(--shadow); }
     .panel h2 { font-size:1.15rem; margin-bottom:.25rem; }
     .dashboard { display:grid; grid-template-columns:repeat(auto-fit,minmax(280px,1fr)); gap:1rem; }
+    .rabbit-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); gap:.8rem; margin-top:.8rem; }
+    .rabbit-card { border:1px solid var(--border); border-radius:11px; background:var(--soft); padding:1rem; }
+    .rabbit-card h3 { margin:0 0 .45rem; }
+    .rabbit-age { font-size:1.55rem; font-weight:700; font-variant-numeric:tabular-nums; }
+    .rabbit-card[data-state="warning"] { border-color:var(--warning-color); }
+    .rabbit-card[data-state="alert"] { border-color:var(--alert-color); }
+    .rabbit-card[data-state="warning"] .rabbit-age { color:var(--warning-color); }
+    .rabbit-card[data-state="alert"] .rabbit-age { color:var(--alert-color); }
+    .rabbit-state { display:inline-block; margin-top:.5rem; border-radius:999px; padding:.2rem .65rem; background:var(--soft2); font-size:.82rem; }
+    .rabbit-card[data-state="warning"] .rabbit-state { color:#1e1e2e; background:var(--warning-color); }
+    .rabbit-card[data-state="alert"] .rabbit-state { color:#1e1e2e; background:var(--alert-color); }
     .camera-card { overflow:hidden; }
     .camera-title { display:flex; align-items:center; justify-content:space-between; gap:.6rem; }
     .camera-card img { width:100%; aspect-ratio:4/3; object-fit:contain; background:var(--preview); border-radius:8px; margin:.55rem 0; }
@@ -93,9 +104,10 @@
   <header>
     <div><h1>Bunnycam</h1><p>Rabbit monitoring · dataset review · auto-updating camera previews</p></div>
     <div class="row">
-    <nav aria-label="Main tabs">
+      <nav aria-label="Main tabs">
       <a href="/" aria-current="page">Dashboard</a>
       <a href="/annotations">Annotations</a>
+        <a href="/settings">Settings</a>
     </nav>
     <label class="theme-picker" for="theme-select">Theme
       <select id="theme-select" aria-label="Choose color theme">
@@ -116,9 +128,26 @@
           <div class="placeholder" data-camera-placeholder>Waiting for the first camera frame</div>
         {% endif %}
         <p class="meta">Camera {{ camera.device_id }} · Latest upload <span data-camera-age>{{ format_age(camera.age_seconds) }}</span></p>
-        <div class="metric"><strong>Last rabbit seen</strong><span class="muted">Timer starts when the detection model records sightings</span></div>
       </article>
       {% endfor %}
+    </section>
+
+    <section class="panel" aria-labelledby="rabbit-activity-title" style="--warning-color:{{ settings.rabbit_alerts.warning_color }};--alert-color:{{ settings.rabbit_alerts.alert_color }}">
+      <div class="row">
+        <div><h2 id="rabbit-activity-title">Last seen at either box</h2><p class="muted">Time since the detector last identified each rabbit.</p></div>
+        <span class="status unknown">Detector not connected</span>
+      </div>
+      <div class="rabbit-grid">
+        {% for rabbit in rabbits %}
+        <article class="rabbit-card" data-rabbit="{{ rabbit.rabbit_id }}" data-state="{{ rabbit.state }}">
+          <h3>{{ rabbit.label }}</h3>
+          <div class="rabbit-age" data-rabbit-age>{% if rabbit.age_seconds is not none %}{{ format_age(rabbit.age_seconds) }}{% else %}No detections recorded{% endif %}</div>
+          <div class="muted" data-rabbit-location>{% if rabbit.location %}Last seen at {{ rabbit.location }}{% else %}Waiting for a model sighting{% endif %}</div>
+          <span class="rabbit-state" data-rabbit-state>{% if rabbit.state == 'alert' %}Alert threshold reached{% elif rabbit.state == 'warning' %}Warning threshold reached{% elif rabbit.state == 'normal' %}Within range{% else %}Waiting for detector{% endif %}</span>
+        </article>
+        {% endfor %}
+      </div>
+      <p class="meta" style="margin:.7rem 0 0">Thresholds and colors are configurable in Settings. Sighting timers begin when the model is connected.</p>
     </section>
 
     <section class="panel" aria-labelledby="model-title">
@@ -156,37 +185,9 @@
       </div>
     </section>
 
-    <details class="panel" id="settings-panel">
-      <summary><strong>Settings</strong> <span class="muted">Quiet hours, visit labels, and health thresholds</span></summary>
-      <p class="muted" style="margin-top:.8rem">Quiet hours and overstay warnings are saved for the future alert system. Last-seen timers and visit labels will work once the detection model records rabbit sightings across frames.</p>
-      <div class="settings-grid">
-        {% for camera in cameras %}
-        {% set profile = settings.camera_profiles[camera.device_id] %}
-        <section class="settings-box" data-profile="{{ camera.device_id }}">
-          <h3>{{ camera.label }}</h3>
-          <label>Box name <input type="text" data-label value="{{ camera.label }}" maxlength="40"></label>
-          <label><input type="checkbox" data-quiet {% if profile.quiet_enabled %}checked{% endif %}> Enable quiet hours</label>
-          <label>Quiet from <input type="time" data-start value="{{ profile.quiet_start }}"></label>
-          <label>Quiet until <input type="time" data-end value="{{ profile.quiet_end }}"></label>
-          <label>Brief visit: up to <input type="number" data-brief-seconds min="1" max="3600" value="{{ profile.brief_visit_seconds }}"> sec</label>
-          <label>Extended visit: from <input type="number" data-extended-seconds min="2" max="7200" value="{{ profile.extended_visit_seconds }}"> sec</label>
-          <label><input type="checkbox" data-overstay-enabled {% if profile.overstay_enabled %}checked{% endif %}> Enable overstay warnings</label>
-          <label>Overstay after <input type="number" data-overstay-seconds min="3" max="14400" value="{{ profile.overstay_visit_seconds }}"> sec</label>
-          <p class="meta">Brief visits end at the first threshold; extended visits start at the second and end at overstay. Durations in between are unclassified. Warnings require this option and rabbit detection.</p>
-        </section>
-        {% endfor %}
-      </div>
-      <section class="settings-box" style="margin-top:1rem">
-        <h3>System health thresholds</h3>
-        <label>Mark camera offline after <input type="number" id="stale-minutes" min="1" max="1440" value="{{ settings.camera_stale_minutes }}"> minutes without a frame</label>
-        <label>Warn when storage has less than <input type="number" id="low-storage" min="1" max="50" value="{{ settings.low_storage_percent }}">% free</label>
-      </section>
-      <div class="row" style="margin-top:1rem"><button type="button" id="save-settings">Save settings</button><span class="notice" id="save-message" role="status"></span></div>
-    </details>
-
   </main>
 
-  <footer>Camera previews check for uploads every 5 seconds; the current ESP32 firmware sends a still about every 30 seconds, so this is an automatically refreshed snapshot view, not continuous video. Frames and settings are stored on the Raspberry Pi. Bunny sightings and visit labels will remain unavailable until the new model is connected.</footer>
+  <footer>Camera previews check for uploads every 5 seconds; the current ESP32 firmware sends a still about every 30 seconds, so this is an automatically refreshed snapshot view, not continuous video. Sighting timers remain inactive until the detection model is connected.</footer>
   <script>
     const themeSelect = document.querySelector('#theme-select');
     themeSelect.value = document.documentElement.dataset.theme || 'mauve';
@@ -270,6 +271,15 @@
             }
           }
         });
+        (data.rabbits || []).forEach(rabbit => {
+          const card = document.querySelector(`[data-rabbit="${CSS.escape(rabbit.rabbit_id)}"]`);
+          if (!card) return;
+          card.dataset.state = rabbit.state;
+          card.querySelector('[data-rabbit-age]').textContent = rabbit.age_seconds === null ? 'No detections recorded' : formatAge(rabbit.age_seconds);
+          card.querySelector('[data-rabbit-location]').textContent = rabbit.location ? `Last seen at ${rabbit.location}` : 'Waiting for a model sighting';
+          const state = {normal:'Within range',warning:'Warning threshold reached',alert:'Alert threshold reached',unknown:'Waiting for detector'};
+          card.querySelector('[data-rabbit-state]').textContent = state[rabbit.state] || state.unknown;
+        });
         const storage = data.storage;
         document.querySelector('#storage-free').textContent = `${formatBytes(storage.free_bytes)} free`;
         document.querySelector('#storage-capacity').textContent = `${formatBytes(storage.used_bytes)} / ${formatBytes(storage.total_bytes)}`;
@@ -282,37 +292,6 @@
         document.querySelector('#storage-usb').textContent = storage.usb_device ? 'USB drive detected' : 'USB drive not detected';
       } catch (_) { /* Keep the last known dashboard state if briefly offline. */ }
     }
-    document.querySelector('#save-settings').addEventListener('click', async () => {
-      const message = document.querySelector('#save-message');
-      const cameraProfiles = {}, cameraLabels = {};
-      document.querySelectorAll('[data-profile]').forEach(box => {
-        const id = box.dataset.profile;
-        cameraLabels[id] = box.querySelector('[data-label]').value.trim();
-        cameraProfiles[id] = {
-          quiet_enabled: box.querySelector('[data-quiet]').checked,
-          quiet_start: box.querySelector('[data-start]').value,
-          quiet_end: box.querySelector('[data-end]').value,
-          brief_visit_seconds: Number(box.querySelector('[data-brief-seconds]').value),
-          extended_visit_seconds: Number(box.querySelector('[data-extended-seconds]').value),
-          overstay_enabled: box.querySelector('[data-overstay-enabled]').checked,
-          overstay_visit_seconds: Number(box.querySelector('[data-overstay-seconds]').value)
-        };
-      });
-      const payload = {
-        camera_profiles: cameraProfiles,
-        camera_labels: cameraLabels,
-        camera_stale_minutes: Number(document.querySelector('#stale-minutes').value),
-        low_storage_percent: Number(document.querySelector('#low-storage').value)
-      };
-      message.textContent = 'Saving…';
-      try {
-        const response = await fetch('/api/settings', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload)});
-        const result = await response.json();
-        if (!response.ok) throw new Error(result.detail || 'Could not save settings');
-        message.textContent = 'Settings saved.';
-        setTimeout(() => location.reload(), 700);
-      } catch (error) { message.textContent = error.message; }
-    });
     refreshStatus();
     // The camera uploads a still every 30 seconds; poll more often so new frames show up promptly.
     setInterval(refreshStatus, 5000);

@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en" data-theme="mauve">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Settings · Bunnycam</title>
+  <script>
+    try { const t=localStorage.getItem('bunnycam-theme'); if(['light','dark','mauve'].includes(t)) document.documentElement.dataset.theme=t; } catch (_) {}
+  </script>
+  <style>
+    :root { color-scheme:light; --page:#f3f5f2; --text:#202820; --panel:#fff; --border:#dfe5dc; --muted:#657066; --soft:#f5f7f4; --soft2:#edf1eb; --accent:#28663f; --accent-text:#fff; --link:#285f3b; --accent-soft:#e8f1e8; --secondary:#e4e9e4; --secondary-border:#879487; --input:#fff; --warning:#dfaa34; --alert:#d24b62; font:15px/1.5 system-ui,sans-serif; background:var(--page); color:var(--text); }
+    :root[data-theme="dark"] { color-scheme:dark; --page:#17191f; --text:#e5e7ee; --panel:#22252d; --border:#353944; --muted:#a2a8b5; --soft:#292d36; --soft2:#252a33; --accent:#3f8f5a; --accent-text:#fff; --link:#a7deb5; --accent-soft:#26392d; --secondary:#515966; --secondary-border:#737b88; --input:#191c23; --warning:#f9e2af; --alert:#ffb4a8; }
+    :root[data-theme="mauve"] { color-scheme:dark; --page:#1e1e2e; --text:#cdd6f4; --panel:#181825; --border:#45475a; --muted:#a6adc8; --soft:#313244; --soft2:#242436; --accent:#cba6f7; --accent-text:#1e1e2e; --link:#cba6f7; --accent-soft:#313244; --secondary:#585b70; --secondary-border:#7d8098; --input:#1e1e2e; --warning:#f9e2af; --alert:#f38ba8; }
+    * { box-sizing:border-box; } body { max-width:1100px; margin:auto; padding:1.2rem; }
+    h1,h2,h3,p { margin-top:0; } h1 { margin-bottom:.1rem; } .muted,footer { color:var(--muted); }
+    header,.topline,.row { display:flex; align-items:center; justify-content:space-between; gap:.7rem; flex-wrap:wrap; }
+    header { margin-bottom:1.2rem; } header p { margin:0; }
+    nav { display:flex; align-items:center; gap:.5rem; flex-wrap:wrap; }
+    nav a { color:var(--link); text-decoration:none; padding:.35rem .65rem; border-radius:8px; }
+    nav a[aria-current="page"] { background:var(--accent-soft); font-weight:700; }
+    .panel { background:var(--panel); border:1px solid var(--border); border-radius:14px; padding:1rem; margin:1rem 0; }
+    .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); gap:.8rem; }
+    .settings-box { border:1px solid var(--border); border-radius:10px; padding:.9rem; background:var(--soft); }
+    .settings-box h3 { margin-bottom:.45rem; }
+    label { display:flex; align-items:center; flex-wrap:wrap; gap:.5rem; margin:.6rem 0; }
+    input,select { color:var(--text); background:var(--input); font:inherit; border:1px solid var(--border); border-radius:7px; padding:.4rem .5rem; }
+    input[type="number"] { width:100px; } input[type="text"] { width:min(220px,100%); }
+    input[type="color"] { width:3.2rem; height:2.1rem; padding:.18rem; cursor:pointer; }
+    .color-settings { display:flex; gap:1rem; flex-wrap:wrap; }
+    .swatch { display:inline-block; width:.9rem; height:.9rem; border-radius:50%; margin-right:.35rem; vertical-align:-.08rem; }
+    .note { border-left:3px solid var(--accent); padding:.55rem .75rem; background:var(--soft); border-radius:0 8px 8px 0; }
+    .threshold { border-left:3px solid var(--warning); padding-left:.55rem; }
+    .threshold.alert-threshold { border-left-color:var(--alert); }
+    button { border:0; border-radius:8px; padding:.55rem .85rem; background:var(--accent); color:var(--accent-text); font:inherit; cursor:pointer; }
+    .theme-picker { margin:0; white-space:nowrap; }
+    .notice { min-height:1.5rem; color:var(--accent); }
+    footer { margin:1.5rem 0; font-size:.85rem; }
+    @media(max-width:520px) { body { padding:.75rem; } .panel { padding:.75rem; } }
+  </style>
+</head>
+<body>
+  <header>
+    <div><h1>Bunnycam</h1><p class="muted">Settings for cameras and rabbit alerts</p></div>
+    <div class="topline">
+      <nav aria-label="Main tabs"><a href="/">Dashboard</a><a href="/annotations">Annotations</a><a href="/settings" aria-current="page">Settings</a></nav>
+      <label class="theme-picker">Theme
+        <select id="theme-select"><option value="light">Light</option><option value="dark">Dark</option><option value="mauve">Catppuccin Mauve</option></select>
+      </label>
+    </div>
+  </header>
+
+  <main>
+    <form id="settings-form">
+      <section class="panel" aria-labelledby="rabbit-alerts-title">
+        <h2 id="rabbit-alerts-title">Rabbit presence thresholds</h2>
+        <p class="muted">The dashboard will show how long it has been since each rabbit was last detected at either box. Warning and alert states start at the thresholds below.</p>
+        <p class="note">The detector is not connected yet, so sighting timers and phone notifications are inactive. ntfy delivery can be added after the model is ready.</p>
+        <div class="color-settings">
+          <label for="warning-color"><span class="swatch" style="background:{{ settings.rabbit_alerts.warning_color }}"></span>Warning color
+            <input id="warning-color" type="color" value="{{ settings.rabbit_alerts.warning_color }}">
+          </label>
+          <label for="alert-color"><span class="swatch" style="background:{{ settings.rabbit_alerts.alert_color }}"></span>Alert color
+            <input id="alert-color" type="color" value="{{ settings.rabbit_alerts.alert_color }}">
+          </label>
+        </div>
+        <section class="settings-box" style="margin:.7rem 0">
+          <h3>Sleep schedule</h3>
+          <label><input id="sleep-enabled" type="checkbox" {% if settings.rabbit_alerts.sleep_enabled %}checked{% endif %}> Pause warning and alert timers during typical sleep hours</label>
+          <label>Sleep from <input id="sleep-start" type="time" value="{{ settings.rabbit_alerts.sleep_start }}"></label>
+          <label>Sleep until <input id="sleep-end" type="time" value="{{ settings.rabbit_alerts.sleep_end }}"></label>
+          <p class="muted">The dashboard still shows real time since the last sighting; only the warning/alert countdown pauses during this window.</p>
+        </section>
+        <div class="grid">
+          {% for rabbit_id in ('aune', 'dippi') %}
+          {% set profile = settings.rabbit_alerts.rabbits[rabbit_id] %}
+          <section class="settings-box" data-rabbit-profile="{{ rabbit_id }}">
+            <h3>{{ rabbit_id.capitalize() }}</h3>
+            <label class="threshold"><span class="swatch" style="background:{{ settings.rabbit_alerts.warning_color }}"></span>Show warning after
+              <input type="number" data-warning-hours min="1" max="720" value="{{ profile.warning_after_hours }}"> hours without a sighting
+            </label>
+            <label class="threshold alert-threshold"><span class="swatch" style="background:{{ settings.rabbit_alerts.alert_color }}"></span>Show alert after
+              <input type="number" data-alert-hours min="1" max="720" value="{{ profile.alert_after_hours }}"> hours without a sighting
+            </label>
+            <p class="muted">The alert threshold must be longer than the warning threshold.</p>
+          </section>
+          {% endfor %}
+        </div>
+      </section>
+
+      <section class="panel" aria-labelledby="camera-settings-title">
+        <h2 id="camera-settings-title">Camera and visit settings</h2>
+        <div class="grid">
+          {% for camera in cameras %}
+          {% set profile = settings.camera_profiles[camera.device_id] %}
+          <section class="settings-box" data-profile="{{ camera.device_id }}">
+            <h3>{{ camera.label }}</h3>
+            <label>Box name <input type="text" data-label value="{{ camera.label }}" maxlength="40"></label>
+            <label><input type="checkbox" data-quiet {% if profile.quiet_enabled %}checked{% endif %}> Quiet hours enabled</label>
+            <label>Quiet from <input type="time" data-start value="{{ profile.quiet_start }}"></label>
+            <label>Quiet until <input type="time" data-end value="{{ profile.quiet_end }}"></label>
+            <label>Brief visit: up to <input type="number" data-brief-seconds min="1" max="3600" value="{{ profile.brief_visit_seconds }}"> sec</label>
+            <label>Extended visit: from <input type="number" data-extended-seconds min="2" max="7200" value="{{ profile.extended_visit_seconds }}"> sec</label>
+            <label><input type="checkbox" data-overstay-enabled {% if profile.overstay_enabled %}checked{% endif %}> Enable overstay warnings</label>
+            <label>Overstay after <input type="number" data-overstay-seconds min="3" max="14400" value="{{ profile.overstay_visit_seconds }}"> sec</label>
+            <p class="muted">Visit labels and overstay warnings become active when detection is connected.</p>
+          </section>
+          {% endfor %}
+        </div>
+      </section>
+
+      <section class="panel" aria-labelledby="health-settings-title">
+        <h2 id="health-settings-title">System health thresholds</h2>
+        <label>Mark camera offline after <input type="number" id="stale-minutes" min="1" max="1440" value="{{ settings.camera_stale_minutes }}"> minutes without a frame</label>
+        <label>Warn when storage has less than <input type="number" id="low-storage" min="1" max="50" value="{{ settings.low_storage_percent }}">% free</label>
+      </section>
+      <button type="submit">Save settings</button>
+      <span class="notice" id="save-message" role="status" aria-live="polite"></span>
+    </form>
+  </main>
+  <footer>Frames and settings are stored on the Raspberry Pi. This local version does not send phone notifications.</footer>
+  <script>
+    const themeSelect=document.querySelector('#theme-select');
+    themeSelect.value=document.documentElement.dataset.theme||'mauve';
+    themeSelect.addEventListener('change',()=>{document.documentElement.dataset.theme=themeSelect.value;try{localStorage.setItem('bunnycam-theme',themeSelect.value)}catch(_){}});
+    document.querySelector('#settings-form').addEventListener('submit',async event=>{
+      event.preventDefault();
+      const message=document.querySelector('#save-message');
+      const cameraProfiles={},cameraLabels={},rabbitProfiles={};
+      document.querySelectorAll('[data-profile]').forEach(box=>{
+        const id=box.dataset.profile;
+        cameraLabels[id]=box.querySelector('[data-label]').value.trim();
+        cameraProfiles[id]={
+          quiet_enabled:box.querySelector('[data-quiet]').checked,
+          quiet_start:box.querySelector('[data-start]').value,
+          quiet_end:box.querySelector('[data-end]').value,
+          brief_visit_seconds:Number(box.querySelector('[data-brief-seconds]').value),
+          extended_visit_seconds:Number(box.querySelector('[data-extended-seconds]').value),
+          overstay_enabled:box.querySelector('[data-overstay-enabled]').checked,
+          overstay_visit_seconds:Number(box.querySelector('[data-overstay-seconds]').value)
+        };
+      });
+      document.querySelectorAll('[data-rabbit-profile]').forEach(box=>{
+        rabbitProfiles[box.dataset.rabbitProfile]={
+          warning_after_hours:Number(box.querySelector('[data-warning-hours]').value),
+          alert_after_hours:Number(box.querySelector('[data-alert-hours]').value)
+        };
+      });
+      const payload={
+        camera_profiles:cameraProfiles,
+        camera_labels:cameraLabels,
+        camera_stale_minutes:Number(document.querySelector('#stale-minutes').value),
+        low_storage_percent:Number(document.querySelector('#low-storage').value),
+        rabbit_alerts:{
+          warning_color:document.querySelector('#warning-color').value,
+          alert_color:document.querySelector('#alert-color').value,
+          sleep_enabled:document.querySelector('#sleep-enabled').checked,
+          sleep_start:document.querySelector('#sleep-start').value,
+          sleep_end:document.querySelector('#sleep-end').value,
+          rabbits:rabbitProfiles
+        }
+      };
+      message.textContent='Saving…';
+      try {
+        const response=await fetch('/api/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+        const result=await response.json();
+        if(!response.ok) throw new Error(result.detail||'Could not save settings');
+        message.textContent='Settings saved.';
+        setTimeout(()=>location.reload(),600);
+      } catch(error) { message.textContent=error.message; }
+    });
+  </script>
+</body>
+</html>
