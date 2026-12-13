@@ -119,13 +119,18 @@
     canvas.addEventListener('pointerdown', event => {
       if (!canvas.width) return;
       focusKeyboardCapture();
-      const p = pointerPosition = point(event); selectedBox = boxes.findIndex(box => contains(box, p));
-      if (selectedBox < 0) { draft = {kind:'pointer',class_id:selectedClass,startX:p.x,startY:p.y,x:p.x,y:p.y}; }
+      const p = pointerPosition = point(event);
+      selectedBox = boxes.findIndex(box => contains(box, p));
+      draft = {kind:'pointer',class_id:selectedClass,startX:p.x,startY:p.y,x:p.x,y:p.y,selectBox:selectedBox};
       canvas.setPointerCapture(event.pointerId); draw();
     });
     canvas.addEventListener('pointermove', event => {
       const p = pointerPosition = point(event);
       if (!draft) return;
+      if (Math.abs(p.x-draft.startX) > .006 || Math.abs(p.y-draft.startY) > .006) {
+        draft.selectBox = -1;
+        selectedBox = -1;
+      }
       draft.x = p.x; draft.y = p.y; drawDraft();
     });
     canvas.addEventListener('pointerenter', event => { pointerPosition = point(event); });
@@ -133,11 +138,19 @@
     function drawDraft() { draw(); }
     function finishDraft() {
       if (!draft) return;
+      const clickSelection = draft.selectBox;
       const x1 = Math.min(draft.startX,draft.x), y1 = Math.min(draft.startY,draft.y);
       const x2 = Math.max(draft.startX,draft.x), y2 = Math.max(draft.startY,draft.y);
-      if (x2-x1 > .004 && y2-y1 > .004) { boxes.push({class_id:draft.class_id,x_center:(x1+x2)/2,y_center:(y1+y2)/2,width:x2-x1,height:y2-y1}); dirty = true; }
-      else message.textContent = 'Box was too small; drag farther before releasing.';
-      draft = null; selectedBox = boxes.length - 1; draw();
+      if (x2-x1 > .004 && y2-y1 > .004) {
+        boxes.push({class_id:draft.class_id,x_center:(x1+x2)/2,y_center:(y1+y2)/2,width:x2-x1,height:y2-y1});
+        dirty = true; selectedBox = boxes.length - 1;
+      } else if (clickSelection >= 0) {
+        selectedBox = clickSelection;
+      } else {
+        selectedBox = -1;
+        message.textContent = 'Box was too small; drag farther to draw one.';
+      }
+      draft = null; draw();
     }
     canvas.addEventListener('pointerup', () => { if (draft?.kind === 'pointer') finishDraft(); });
     canvas.addEventListener('pointercancel', () => { if (draft?.kind === 'pointer') finishDraft(); });
