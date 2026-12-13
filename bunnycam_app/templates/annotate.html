@@ -8,7 +8,6 @@
     try {
       if (sessionStorage.getItem('bunnycam-annotate-scroll-y') !== null) {
         document.documentElement.dataset.restoringScroll = 'true';
-        window.setTimeout(() => { delete document.documentElement.dataset.restoringScroll; }, 4000);
       }
     } catch (_) {}
   </script>
@@ -81,6 +80,11 @@
     let boxes = [], selectedClass = 0, draft = null, dirty = false;
     const classNames = ['Aune', 'Dippi'];
     function focusKeyboardCapture() { keyboardCapture.focus({preventScroll:true}); }
+    function finishScrollRestore() {
+      sessionStorage.removeItem(scrollKey);
+      delete document.documentElement.dataset.restoringScroll;
+      if (document.activeElement === document.body) focusKeyboardCapture();
+    }
     const scrollKey = 'bunnycam-annotate-scroll-y';
     if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
     function rememberScrollPosition() { sessionStorage.setItem(scrollKey, String(window.scrollY)); }
@@ -90,16 +94,16 @@
       const restore = () => {
         requestAnimationFrame(() => {
           window.scrollTo(0, Number(saved));
-          requestAnimationFrame(() => {
-            sessionStorage.removeItem(scrollKey);
-            delete document.documentElement.dataset.restoringScroll;
-          });
+          requestAnimationFrame(finishScrollRestore);
         });
       };
-      if (image.complete && image.naturalHeight) restore();
+      if (image.complete) restore();
       else {
         image.addEventListener('load', restore, {once:true});
         image.addEventListener('error', restore, {once:true});
+        window.setTimeout(() => {
+          if (document.documentElement.dataset.restoringScroll) finishScrollRestore();
+        }, 4000);
       }
     }
     function resizeCanvas() {
@@ -283,7 +287,7 @@
       boxes = (data.boxes || []).map(box => ({class_id:box.class_id,x_center:box.x_center,y_center:box.y_center,width:box.box_width,height:box.box_height}));
       dirty = false; message.textContent = data.annotated ? `Loaded ${boxes.length} saved box${boxes.length === 1 ? '' : 'es'}.` : 'Draw boxes around visible rabbits, or save this as an empty frame.';
       if (image.complete) resizeCanvas();
-      focusKeyboardCapture();
+      if (!document.documentElement.dataset.restoringScroll) focusKeyboardCapture();
     }
   </script>
 </body>
