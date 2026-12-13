@@ -14,6 +14,7 @@ import zipfile
 from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import urlencode
 
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
@@ -290,20 +291,29 @@ def dashboard(request: Request):
 def annotation_queue(
     request: Request,
     state: str = Query(default="all", pattern="^(all|new|keep|discard)$"),
+    device: str = Query(default="", max_length=100),
 ):
-    sql = "SELECT * FROM captures"
-    params: tuple[str, ...] = ()
+    conditions = []
+    params: list[str] = []
     if state != "all":
-        sql += " WHERE review_state = ?"
-        params = (state,)
-    sql += " ORDER BY received_at DESC, id DESC LIMIT 1000"
+        conditions.append("review_state = ?")
+        params.append(state)
+    if device:
+        conditions.append("device_id = ?")
+        params.append(device)
+    where_sql = f" WHERE {' AND '.join(conditions)}" if conditions else ""
+    sql = f"SELECT * FROM captures{where_sql} ORDER BY received_at DESC, id DESC LIMIT 1000"
 
     with closing(connect_db()) as db:
         captures = db.execute(sql, params).fetchall()
+        count_filter = " WHERE device_id = ?" if device else ""
+        count_params = (device,) if device else ()
         counts = {
             row["review_state"]: row["count"]
             for row in db.execute(
-                "SELECT review_state, COUNT(*) AS count FROM captures GROUP BY review_state"
+                "SELECT review_state, COUNT(*) AS count FROM captures"
+                f"{count_filter} GROUP BY review_state",
+                count_params,
             ).fetchall()
         }
         annotated_counts = {
@@ -341,6 +351,7 @@ def annotation_queue(
         context={
             "captures": captures,
             "state": state,
+            "device": device,
             "counts": {key: counts.get(key, 0) for key in ("new", "keep", "discard")},
             "settings": settings,
             "cameras": cameras,
@@ -354,15 +365,20 @@ def annotate_page(
     request: Request,
     capture_id: str,
     state: str = Query(default="all", pattern="^(all|new|keep|discard)$"),
+    device: str = Query(default="", max_length=100),
 ):
     capture = capture_row(capture_id)
     settings = get_settings()
-    sql = "SELECT id FROM captures"
-    params: tuple[str, ...] = ()
+    conditions = []
+    params: list[str] = []
     if state != "all":
-        sql += " WHERE review_state = ?"
-        params = (state,)
-    sql += " ORDER BY received_at DESC, id DESC LIMIT 1000"
+        conditions.append("review_state = ?")
+        params.append(state)
+    if device:
+        conditions.append("device_id = ?")
+        params.append(device)
+    where_sql = f" WHERE {' AND '.join(conditions)}" if conditions else ""
+    sql = f"SELECT id FROM captures{where_sql} ORDER BY received_at DESC, id DESC LIMIT 1000"
     with closing(connect_db()) as db:
         image_ids = [row["id"] for row in db.execute(sql, params).fetchall()]
     try:
@@ -372,9 +388,14 @@ def annotate_page(
         current_index = len(image_ids) - 1
     previous_id = image_ids[current_index - 1] if current_index > 0 else None
     next_id = image_ids[current_index + 1] if current_index + 1 < len(image_ids) else None
-    previous_url = f"/annotate/{previous_id}?state={state}" if previous_id else None
-    next_url = f"/annotate/{next_id}?state={state}" if next_id else None
-    advance_url = next_url or (previous_url if state != "new" else None) or f"/annotations?state={state}"
+    query = {"state": state}
+    if device:
+        query["device"] = device
+    query_string = urlencode(query)
+    previous_url = f"/annotate/{previous_id}?{query_string}" if previous_id else None
+    next_url = f"/annotate/{next_id}?{query_string}" if next_id else None
+    queue_url = f"/annotations?{query_string}"
+    advance_url = next_url or (previous_url if state != "new" else None) or queue_url
     return templates.TemplateResponse(
         request=request,
         name="annotate.html",
@@ -382,12 +403,13 @@ def annotate_page(
             "capture": capture,
             "camera_label": settings["camera_labels"].get(capture["device_id"], capture["device_id"]),
             "state": state,
+            "device": device,
             "previous_url": previous_url,
             "next_url": next_url,
             "advance_url": advance_url,
             "image_number": current_index + 1,
             "image_total": len(image_ids),
-            "queue_url": f"/annotations?state={state}",
+            "queue_url": queue_url,
         },
     )
 
@@ -661,7 +683,12 @@ def image(capture_id: str):
 
 @app.post("/captures/{capture_id}/review")
 @app.post("/images/captures/{capture_id}/review")
-def review(capture_id: str, state: str = Query(pattern="^(keep|discard)$")):
+def review(
+    capture_id: str,
+    state: str = Query(pattern="^(keep|discard)$"),
+    return_state: str = Query(default="all", pattern="^(all|new|keep|discard)$"),
+    device: str = Query(default="", max_length=100),
+):
     with closing(connect_db()) as db:
         result = db.execute(
             "UPDATE captures SET review_state = ? WHERE id = ?", (state, capture_id)
@@ -669,7 +696,10 @@ def review(capture_id: str, state: str = Query(pattern="^(keep|discard)$")):
         db.commit()
     if result.rowcount == 0:
         raise HTTPException(status_code=404, detail="Image not found")
-    return RedirectResponse(url="/annotations", status_code=303)
+    return_query = {"state": return_state}
+    if device:
+        return_query["device"] = device
+    return RedirectResponse(url=f"/annotations?{urlencode(return_query)}", status_code=303)
 
 
 @app.get("/healthz")

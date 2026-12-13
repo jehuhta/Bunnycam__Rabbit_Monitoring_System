@@ -23,6 +23,8 @@
     button.secondary,.button-link.secondary { background:var(--secondary); color:var(--text); border:1px solid var(--secondary-border); }
     .panel { background:var(--panel); border:1px solid var(--border); border-radius:14px; padding:1rem; margin:1rem 0; }
     .subnav { margin:1.1rem 0; } .subnav a { font-size:.92rem; }
+    .camera-filter { display:flex; align-items:center; gap:.6rem; margin:.8rem 0; }
+    .camera-filter label { margin:0; font-weight:600; }
     .capture-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(240px,1fr)); gap:1rem; }
     .capture { margin:0; overflow:hidden; } .capture img { width:100%; aspect-ratio:4/3; object-fit:contain; background:var(--preview); border-radius:8px; }
     .meta { font-size:.88rem; margin:.4rem 0; overflow-wrap:anywhere; }
@@ -64,11 +66,22 @@
           {% endfor %}
         </div>
       </div>
+      <form class="camera-filter" method="get" action="/annotations">
+        <input type="hidden" name="state" value="{{ state }}">
+        <label for="camera-filter">Camera</label>
+        <select id="camera-filter" name="device" onchange="this.form.submit()">
+          <option value="" {% if not device %}selected{% endif %}>All cameras</option>
+          {% for camera in cameras %}
+          <option value="{{ camera.device_id }}" {% if device == camera.device_id %}selected{% endif %}>{{ camera.label }}</option>
+          {% endfor %}
+        </select>
+        <noscript><button type="submit">Filter</button></noscript>
+      </form>
       <nav class="subnav" aria-label="Review state">
-        <a href="/annotations?state=all" {% if state == 'all' %}aria-current="page"{% endif %}>All ({{ counts.new + counts.keep + counts.discard }})</a>
-        <a href="/annotations?state=new" {% if state == 'new' %}aria-current="page"{% endif %}>New ({{ counts.new }})</a>
-        <a href="/annotations?state=keep" {% if state == 'keep' %}aria-current="page"{% endif %}>Keep ({{ counts.keep }})</a>
-        <a href="/annotations?state=discard" {% if state == 'discard' %}aria-current="page"{% endif %}>Discard ({{ counts.discard }})</a>
+        <a href="/annotations?state=all{% if device %}&amp;device={{ device|urlencode }}{% endif %}" {% if state == 'all' %}aria-current="page"{% endif %}>All ({{ counts.new + counts.keep + counts.discard }})</a>
+        <a href="/annotations?state=new{% if device %}&amp;device={{ device|urlencode }}{% endif %}" {% if state == 'new' %}aria-current="page"{% endif %}>New ({{ counts.new }})</a>
+        <a href="/annotations?state=keep{% if device %}&amp;device={{ device|urlencode }}{% endif %}" {% if state == 'keep' %}aria-current="page"{% endif %}>Keep ({{ counts.keep }})</a>
+        <a href="/annotations?state=discard{% if device %}&amp;device={{ device|urlencode }}{% endif %}" {% if state == 'discard' %}aria-current="page"{% endif %}>Discard ({{ counts.discard }})</a>
       </nav>
       {% if captures %}
       <div class="capture-grid">
@@ -83,9 +96,9 @@
             <span class="pill label-count dippi" title="Dippi labels" aria-label="Dippi labels: {{ capture.dippi_count }}">{{ capture.dippi_count }}</span>
           </div>
           <div class="actions">
-            <a class="button-link secondary" href="/annotate/{{ capture.id }}?state={{ state }}">{% if capture.annotated %}Edit labels{% else %}Annotate{% endif %}</a>
-            <form method="post" action="/images/captures/{{ capture.id }}/review?state=keep"><button type="submit">Keep</button></form>
-            <form method="post" action="/images/captures/{{ capture.id }}/review?state=discard"><button class="secondary" type="submit">Discard</button></form>
+            <a class="button-link secondary" href="/annotate/{{ capture.id }}?state={{ state }}{% if device %}&amp;device={{ device|urlencode }}{% endif %}">{% if capture.annotated %}Edit labels{% else %}Annotate{% endif %}</a>
+            <form method="post" action="/images/captures/{{ capture.id }}/review?state=keep&amp;return_state={{ state }}{% if device %}&amp;device={{ device|urlencode }}{% endif %}"><button type="submit">Keep</button></form>
+            <form method="post" action="/images/captures/{{ capture.id }}/review?state=discard&amp;return_state={{ state }}{% if device %}&amp;device={{ device|urlencode }}{% endif %}"><button class="secondary" type="submit">Discard</button></form>
           </div>
         </article>
         {% endfor %}
