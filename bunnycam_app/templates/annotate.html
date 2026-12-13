@@ -74,6 +74,19 @@
     let boxes = [], selectedClass = 0, selectedBox = -1, draft = null, dirty = false, pointerPosition = null;
     const classNames = ['Aune', 'Dippi'];
     function focusKeyboardCapture() { keyboardCapture.focus({preventScroll:true}); }
+    const scrollKey = 'bunnycam-annotate-scroll-y';
+    if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
+    function rememberScrollPosition() { sessionStorage.setItem(scrollKey, String(window.scrollY)); }
+    function restoreScrollPosition() {
+      const saved = sessionStorage.getItem(scrollKey);
+      if (saved === null) return;
+      const restore = () => {
+        requestAnimationFrame(() => window.scrollTo(0, Number(saved)));
+        sessionStorage.removeItem(scrollKey);
+      };
+      if (image.complete && image.naturalHeight) restore();
+      else image.addEventListener('load', restore, {once:true});
+    }
     function resizeCanvas() {
       if (!image.naturalWidth) return;
       canvas.width = image.naturalWidth;
@@ -146,8 +159,14 @@
       }
       draft = null; draw();
     }
-    canvas.addEventListener('pointerup', () => { if (draft?.kind === 'pointer') finishDraft(); });
-    canvas.addEventListener('pointercancel', () => { if (draft?.kind === 'pointer') finishDraft(); });
+    canvas.addEventListener('pointerup', () => {
+      if (draft?.kind === 'pointer') finishDraft();
+      focusKeyboardCapture();
+    });
+    canvas.addEventListener('pointercancel', () => {
+      if (draft?.kind === 'pointer') finishDraft();
+      focusKeyboardCapture();
+    });
     function numberClass(event) {
       const key = (event.key || '').toLowerCase(), code = event.code || '', codeNumber = event.keyCode;
       if (key === '1' || code === 'Digit1' || code === 'Numpad1' || codeNumber === 49 || codeNumber === 97) return 0;
@@ -190,12 +209,14 @@
     async function saveAndAdvance() {
       if (!await saveAnnotations()) return;
       message.textContent = 'Saved and kept. Moving to the next frame…';
+      rememberScrollPosition();
       location.assign(advanceUrl);
     }
     document.querySelector('#save-next').addEventListener('click', saveAndAdvance);
     async function navigate(url) {
       if (!url) return;
       if (dirty && !await saveAnnotations()) return;
+      rememberScrollPosition();
       location.href = url;
     }
     document.querySelector('#previous')?.addEventListener('click', event => { event.preventDefault(); navigate(event.currentTarget.href); });
@@ -205,6 +226,7 @@
       try {
         const response = await fetch(`/images/captures/${captureId}/review?state=discard`, {method:'POST'});
         if (!response.ok) throw new Error('Could not discard frame');
+        rememberScrollPosition();
         location.assign(advanceUrl);
       } catch (error) { message.textContent = error.message; message.classList.add('error'); }
     }
@@ -212,7 +234,8 @@
     window.addEventListener('keydown', async event => {
       const active = document.activeElement;
       if (event.ctrlKey || event.metaKey || event.altKey || (active?.matches('input,textarea,select,[contenteditable="true"]') && active !== keyboardCapture)) return;
-      if (event.repeat) return;
+      const classId = numberClass(event);
+      if (event.repeat && classId === null) return;
       const key = (event.key || '').toLowerCase();
       const code = event.code || '';
       const keyCode = event.keyCode;
@@ -226,11 +249,11 @@
         event.stopPropagation();
         const link = document.querySelector('#next');
         if (link) await navigate(link.href);
-      } else if (numberClass(event) === 0) {
+      } else if (classId === 0) {
         event.preventDefault();
         event.stopPropagation();
         chooseClass(0);
-      } else if (numberClass(event) === 1) {
+      } else if (classId === 1) {
         event.preventDefault();
         event.stopPropagation();
         chooseClass(1);
@@ -255,6 +278,7 @@
       dirty = false; message.textContent = data.annotated ? `Loaded ${boxes.length} saved box${boxes.length === 1 ? '' : 'es'}.` : 'Draw boxes around visible rabbits, or save this as an empty frame.';
       if (image.complete) resizeCanvas();
       focusKeyboardCapture();
+      restoreScrollPosition();
     }).catch(() => { message.textContent = 'Could not load saved labels.'; message.classList.add('error'); });
   </script>
 </body>
