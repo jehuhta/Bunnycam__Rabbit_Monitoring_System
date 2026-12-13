@@ -37,10 +37,10 @@ module case_shell() {
         translate([0,0,rear_thickness + body_height/2])
             rounded_box(inner,inner,body_height+0.2,1.5);
         // The only side opening is the power/data USB-C port.
-        if (usb_side == "south") translate([0,-outer/2,15.2]) cube([15,wall+1,9],center=true);
-        if (usb_side == "north") translate([0, outer/2,15.2]) cube([15,wall+1,9],center=true);
-        if (usb_side == "west")  translate([-outer/2,0,15.2]) cube([wall+1,15,9],center=true);
-        if (usb_side == "east")  translate([ outer/2,0,15.2]) cube([wall+1,15,9],center=true);
+        if (usb_side == "south") translate([0,-(outer-wall)/2,15.2]) cube([15,wall+1,9],center=true);
+        if (usb_side == "north") translate([0, (outer-wall)/2,15.2]) cube([15,wall+1,9],center=true);
+        if (usb_side == "west")  translate([-(outer-wall)/2,0,15.2]) cube([wall+1,15,9],center=true);
+        if (usb_side == "east")  translate([ (outer-wall)/2,0,15.2]) cube([wall+1,15,9],center=true);
     }
 }
 
