@@ -1,0 +1,44 @@
+# Bunnycam Rabbit Monitor
+
+A small Raspberry Pi web app for receiving ESP32 JPEG frames, checking camera and storage health, and reviewing frames for a future labeled dataset. It uses FastAPI, SQLite, and Pillow. Rabbit detection and alerts are not connected yet; the dashboard labels those values as unavailable rather than guessing.
+
+## Dashboard features
+
+- Separate Dashboard and Annotations tabs for camera/storage health versus frame review and labeling.
+- Latest frame and upload freshness for each camera; camera status is configurable.
+- USB/filesystem capacity, free space, mount point, and a configurable low-space warning threshold.
+- Per-box display names, quiet-hour preferences, and brief, extended, and optional overstay thresholds in seconds.
+- Keep/discard review queue for collected images.
+- Manual Aune/Dippi bounding-box labeling and camera-specific YOLO dataset export.
+- Versioned `.pt` model upload and selection from the dashboard. The selected checkpoint is stored for the future detector; inference is not connected yet.
+
+Catppuccin Mauve is the default theme; Light and Dark are also available. Theme choice is saved in the browser.
+
+Quiet hours, visit thresholds, and the optional overstay-warning setting are saved preferences for the future detection and alert system. They do not affect alerts yet because rabbit detection and notifications have not been implemented. The dashboard's last-seen area is a placeholder until the new detector can write rabbit sightings.
+
+## Building a training dataset
+
+Choose **Annotate** on a captured frame, select Aune or Dippi, and drag a box around each visible rabbit. Saving with no boxes marks a reviewed frame as a negative example and keeps it for training. Discarded frames are excluded from exports. From the Annotations tab, export a ZIP for each camera; it contains `images/train`, `images/val`, `labels/train`, `labels/val`, `dataset.yaml`, and a README with counts and a sample training command. Empty label files are included for negative examples. The current export uses a deterministic image-ID split for train and validation, so inspect it before training and avoid treating the validation result as final when frames are near-duplicates.
+
+Upload `.pt` checkpoints from the dashboard to add them to the model selector. Use versioned filenames such as `Model 0.01-Name_of_cool_model_Luna_chooses.pt`. Model files are stored under `BUNNYCAM_DATA_DIR/models`; selecting one records the intended checkpoint but does not run inference until the detector pipeline is connected.
+
+In the annotator, `1` selects Aune and `2` selects Dippi; use the left mouse button to drag a box. `R` resets all boxes, Space saves and advances, and `E` discards and advances. `←` / `→` moves through the current image filter. Matching buttons are also available.
+
+## Run locally
+
+```sh
+python3 -m venv .venv
+. .venv/bin/activate
+pip install -r requirements.txt
+uvicorn app:app --host 0.0.0.0 --port 8081
+```
+
+Open `http://<pi-address>:8081/` on the LAN or use `https://bunnycam.org/images` through Cloudflare Access. The current ESP32 sketch can post to `http://<pi-address>:8081/upload?type=normal`; it sends the JPEG as the raw request body. Set `device` in the query string to identify the camera, for example `?type=normal&device=camera1`.
+
+The app stores images and its SQLite database under `BUNNYCAM_DATA_DIR`, defaulting to `bunnycam_app/data`. A systemd service should set this to a persistent path on the USB drive. Storage health reports the filesystem containing this data directory.
+
+The upload endpoint has a 10 MiB limit and accepts JPEG only. Keep the port on the home LAN; do not expose it directly to the internet. For remote use, put the website behind the configured Cloudflare Access policy.
+
+## Cloudflare Tunnel
+
+The Pi can run a locally-managed `cloudflared` tunnel using the user-level unit in `deploy/cloudflared-dataset.service`. The unit reads `/home/bunnycam/.cloudflared/config.yml`, which contains the tunnel UUID, local ingress rules, and path to the tunnel-specific credential JSON. Keep the credential and account certificate private and do not commit them. For `datasets.bunnycam.org`, create an Access application with the desired email policy before adding the DNS route.

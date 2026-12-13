@@ -1,0 +1,820 @@
+from __future__ import annotations
+
+import os
+import re
+import secrets
+import sqlite3
+import io
+import json
+import hashlib
+import math
+import shutil
+import tempfile
+import zipfile
+from contextlib import closing
+from datetime import datetime, timezone
+from pathlib import Path
+from urllib.parse import urlencode
+
+from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
+from fastapi.templating import Jinja2Templates
+from PIL import Image, UnidentifiedImageError
+from starlette.background import BackgroundTask
+
+
+BASE_DIR = Path(__file__).resolve().parent
+DATA_DIR = Path(os.environ.get("BUNNYCAM_DATA_DIR", BASE_DIR / "data")).expanduser()
+IMAGE_DIR = DATA_DIR / "images"
+MODEL_DIR = DATA_DIR / "models"
+DB_PATH = DATA_DIR / "bunnycam.sqlite3"
+MAX_IMAGE_BYTES = 10 * 1024 * 1024
+MAX_MODEL_BYTES = 1024 * 1024 * 1024
+ID_PATTERN = re.compile(r"[^A-Za-z0-9_-]")
+MODEL_NAME_PATTERN = re.compile(r"Model ([0-9]+)\.([0-9]+)-([A-Za-z0-9_]+)\.pt", re.IGNORECASE)
+DEFAULT_CAMERAS = {
+    "bunnycam-cam-1": "Box 1",
+    "bunnycam-cam-2": "Box 2",
+}
+DEFAULT_SETTINGS = {
+    "camera_stale_minutes": 3,
+    "low_storage_percent": 15,
+}
+DEFAULT_CAMERA_PROFILE = {
+    "quiet_enabled": False,
+    "quiet_start": "22:00",
+    "quiet_end": "06:00",
+    "brief_visit_seconds": 300,
+    "extended_visit_seconds": 1200,
+    "overstay_enabled": False,
+    "overstay_visit_seconds": 1800,
+}
+
+DATA_DIR.mkdir(parents=True, exist_ok=True)
+IMAGE_DIR.mkdir(parents=True, exist_ok=True)
+MODEL_DIR.mkdir(parents=True, exist_ok=True)
+
+app = FastAPI(title="Bunnycam Dataset Builder")
+templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
+
+
+def connect_db() -> sqlite3.Connection:
+    db = sqlite3.connect(DB_PATH, timeout=10)
+    db.row_factory = sqlite3.Row
+    return db
+
+
+def model_files() -> list[Path]:
+    def version_key(path: Path) -> tuple[int, int, str]:
+        match = MODEL_NAME_PATTERN.fullmatch(path.name)
+        assert match is not None
+        return int(match.group(1)), int(match.group(2)), match.group(3).casefold()
+
+    return sorted(
+        (path for path in MODEL_DIR.iterdir() if path.is_file() and MODEL_NAME_PATTERN.fullmatch(path.name)),
+        key=version_key,
+    )
+
+
+def model_entries() -> list[dict]:
+    return [
+        {"filename": model.name, "label": model.stem, "size_bytes": model.stat().st_size}
+        for model in model_files()
+    ]
+
+
+def active_model_name() -> str | None:
+    with closing(connect_db()) as db:
+        row = db.execute(
+            "SELECT setting_value FROM app_settings WHERE setting_key = 'active_model'"
+        ).fetchone()
+    if row is None:
+        return None
+    name = json.loads(row["setting_value"])
+    return name if name and (MODEL_DIR / name).is_file() else None
+
+
+def init_db() -> None:
+    with closing(connect_db()) as db:
+        db.execute("PRAGMA journal_mode=WAL")
+        db.execute(
+            """CREATE TABLE IF NOT EXISTS captures (
+                id TEXT PRIMARY KEY,
+                filename TEXT NOT NULL UNIQUE,
+                device_id TEXT NOT NULL,
+                image_type TEXT NOT NULL,
+                received_at TEXT NOT NULL,
+                review_state TEXT NOT NULL DEFAULT 'new'
+                    CHECK (review_state IN ('new', 'keep', 'discard'))
+            )"""
+        )
+        db.execute(
+            """CREATE TABLE IF NOT EXISTS app_settings (
+                setting_key TEXT PRIMARY KEY,
+                setting_value TEXT NOT NULL
+            )"""
+        )
+        db.execute(
+            """CREATE TABLE IF NOT EXISTS annotation_sets (
+                capture_id TEXT PRIMARY KEY,
+                updated_at TEXT NOT NULL,
+                FOREIGN KEY(capture_id) REFERENCES captures(id) ON DELETE CASCADE
+            )"""
+        )
+        db.execute(
+            """CREATE TABLE IF NOT EXISTS annotations (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                capture_id TEXT NOT NULL,
+                class_id INTEGER NOT NULL CHECK(class_id IN (0, 1)),
+                x_center REAL NOT NULL,
+                y_center REAL NOT NULL,
+                box_width REAL NOT NULL,
+                box_height REAL NOT NULL,
+                FOREIGN KEY(capture_id) REFERENCES captures(id) ON DELETE CASCADE
+            )"""
+        )
+        for key, value in DEFAULT_SETTINGS.items():
+            db.execute(
+                "INSERT OR IGNORE INTO app_settings (setting_key, setting_value) VALUES (?, ?)",
+                (key, json.dumps(value)),
+            )
+        for device_id, label in DEFAULT_CAMERAS.items():
+            db.execute(
+                "INSERT OR IGNORE INTO app_settings (setting_key, setting_value) VALUES (?, ?)",
+                (f"camera_label:{device_id}", json.dumps(label)),
+            )
+        db.commit()
+
+
+init_db()
+
+
+def get_settings() -> dict:
+    with closing(connect_db()) as db:
+        rows = db.execute("SELECT setting_key, setting_value FROM app_settings").fetchall()
+    values = {row["setting_key"]: json.loads(row["setting_value"]) for row in rows}
+    settings = {
+        **DEFAULT_SETTINGS,
+        **{
+            key: value
+            for key, value in values.items()
+            if not key.startswith(("camera_label:", "camera_profile:"))
+        },
+    }
+    labels = {device: values.get(f"camera_label:{device}", label) for device, label in DEFAULT_CAMERAS.items()}
+    with closing(connect_db()) as db:
+        discovered = db.execute("SELECT DISTINCT device_id FROM captures").fetchall()
+    for row in discovered:
+        device = row["device_id"]
+        labels.setdefault(device, values.get(f"camera_label:{device}", device))
+    profiles = {}
+    for device in labels:
+        stored_profile = values.get(f"camera_profile:{device}", {})
+        if "brief_visit_minutes" in stored_profile:
+            stored_profile = dict(stored_profile)
+            stored_profile["brief_visit_seconds"] = int(stored_profile.pop("brief_visit_minutes")) * 60
+        if "extended_visit_minutes" in stored_profile:
+            stored_profile = dict(stored_profile)
+            stored_profile["extended_visit_seconds"] = int(stored_profile.pop("extended_visit_minutes")) * 60
+        profiles[device] = {
+            **DEFAULT_CAMERA_PROFILE,
+            **stored_profile,
+        }
+    return {**settings, "camera_labels": labels, "camera_profiles": profiles}
+
+
+def storage_status(low_percent: int) -> dict:
+    usage = shutil.disk_usage(DATA_DIR)
+    used_percent = round(usage.used * 100 / usage.total, 1) if usage.total else 0
+    mount = DATA_DIR.resolve()
+    source = "Unknown"
+    filesystem = "Unknown"
+    mount_path = str(mount)
+    try:
+        candidates = []
+        for line in Path("/proc/mounts").read_text().splitlines():
+            parts = line.split()
+            if len(parts) < 3:
+                continue
+            unescape = lambda text: re.sub(r"\\([0-7]{3})", lambda m: chr(int(m.group(1), 8)), text)
+            mounted_at = Path(unescape(parts[1])).resolve()
+            if mount == mounted_at or mounted_at in mount.parents:
+                candidates.append((len(str(mounted_at)), parts[0], parts[2], str(mounted_at)))
+        if candidates:
+            _, source, filesystem, mount_path = max(candidates)
+    except OSError:
+        pass
+    return {
+        "total_bytes": usage.total,
+        "used_bytes": usage.used,
+        "free_bytes": usage.free,
+        "used_percent": used_percent,
+        "state": "low" if 100 - used_percent <= low_percent else "ok",
+        "source": source,
+        "filesystem": filesystem,
+        "mount_path": mount_path,
+        "usb_device": source.startswith("/dev/sd"),
+    }
+
+
+def camera_status(settings: dict) -> list[dict]:
+    with closing(connect_db()) as db:
+        rows = db.execute(
+            """SELECT device_id, id, filename, image_type, received_at
+               FROM captures AS c
+               WHERE received_at = (SELECT MAX(received_at) FROM captures WHERE device_id = c.device_id)
+               ORDER BY device_id"""
+        ).fetchall()
+    latest = {row["device_id"]: row for row in rows}
+    devices = dict(settings["camera_labels"])
+    for device_id in latest:
+        devices.setdefault(device_id, device_id)
+    cards = []
+    now = datetime.now(timezone.utc)
+    for device_id, label in devices.items():
+        capture = latest.get(device_id)
+        age_seconds = None
+        if capture:
+            try:
+                captured_at = datetime.fromisoformat(capture["received_at"].replace("Z", "+00:00"))
+                if captured_at.tzinfo is None:
+                    captured_at = captured_at.replace(tzinfo=timezone.utc)
+                age_seconds = max(0, int((now - captured_at).total_seconds()))
+            except ValueError:
+                pass
+        stale_after = settings["camera_stale_minutes"] * 60
+        state = "unknown" if age_seconds is None else ("online" if age_seconds <= stale_after else "offline")
+        cards.append({
+            "device_id": device_id,
+            "label": label,
+            "state": state,
+            "age_seconds": age_seconds,
+            "latest_id": capture["id"] if capture else None,
+            "latest_time": capture["received_at"] if capture else None,
+            "image_type": capture["image_type"] if capture else None,
+        })
+    return cards
+
+
+def format_age(seconds: int | None) -> str:
+    if seconds is None:
+        return "No frames received"
+    if seconds < 60:
+        return f"{seconds}s ago"
+    if seconds < 3600:
+        return f"{seconds // 60}m ago"
+    hours, minutes = divmod(seconds // 60, 60)
+    return f"{hours}h {minutes}m ago"
+
+
+def format_bytes(size: int) -> str:
+    value = float(size)
+    for unit in ("B", "KB", "MB", "GB", "TB"):
+        if value < 1024 or unit == "TB":
+            return f"{value:.0f} {unit}" if unit == "B" else f"{value:.1f} {unit}"
+        value /= 1024
+    return f"{value:.1f} TB"
+
+
+def clean_tag(value: str | None, fallback: str) -> str:
+    cleaned = ID_PATTERN.sub("", value or "")[:40]
+    return cleaned or fallback
+
+
+def image_path_for(capture_id: str) -> Path:
+    with closing(connect_db()) as db:
+        row = db.execute(
+            "SELECT filename FROM captures WHERE id = ?", (capture_id,)
+        ).fetchone()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Image not found")
+    path = (IMAGE_DIR / row["filename"]).resolve()
+    if path.parent != IMAGE_DIR.resolve() or not path.is_file():
+        raise HTTPException(status_code=404, detail="Image file not found")
+    return path
+
+
+def capture_row(capture_id: str):
+    with closing(connect_db()) as db:
+        row = db.execute("SELECT * FROM captures WHERE id = ?", (capture_id,)).fetchone()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Image not found")
+    return row
+
+
+@app.get("/", response_class=HTMLResponse)
+@app.get("/dashboard", response_class=HTMLResponse)
+def dashboard(request: Request):
+    settings = get_settings()
+    return templates.TemplateResponse(
+        request=request,
+        name="index.html",
+        context={
+            "settings": settings,
+            "cameras": camera_status(settings),
+            "storage": storage_status(settings["low_storage_percent"]),
+            "models": model_entries(),
+            "active_model": active_model_name(),
+            "format_age": format_age,
+            "format_bytes": format_bytes,
+        },
+    )
+
+
+@app.get("/annotations", response_class=HTMLResponse)
+@app.get("/images", response_class=HTMLResponse)
+@app.get("/images/", response_class=HTMLResponse)
+def annotation_queue(
+    request: Request,
+    state: str = Query(default="all", pattern="^(all|new|keep|discard)$"),
+    device: str = Query(default="", max_length=100),
+):
+    conditions = []
+    params: list[str] = []
+    if state != "all":
+        conditions.append("review_state = ?")
+        params.append(state)
+    if device:
+        conditions.append("device_id = ?")
+        params.append(device)
+    where_sql = f" WHERE {' AND '.join(conditions)}" if conditions else ""
+    sql = f"SELECT * FROM captures{where_sql} ORDER BY received_at DESC, id DESC LIMIT 1000"
+
+    with closing(connect_db()) as db:
+        captures = db.execute(sql, params).fetchall()
+        count_filter = " WHERE device_id = ?" if device else ""
+        count_params = (device,) if device else ()
+        counts = {
+            row["review_state"]: row["count"]
+            for row in db.execute(
+                "SELECT review_state, COUNT(*) AS count FROM captures"
+                f"{count_filter} GROUP BY review_state",
+                count_params,
+            ).fetchall()
+        }
+        annotated_counts = {
+            row["device_id"]: row["count"]
+            for row in db.execute(
+                "SELECT c.device_id, COUNT(*) AS count FROM annotation_sets a "
+                "JOIN captures c ON c.id = a.capture_id WHERE c.review_state = 'keep' GROUP BY c.device_id"
+            ).fetchall()
+        }
+        annotated_ids = {
+            row["capture_id"]
+            for row in db.execute("SELECT capture_id FROM annotation_sets").fetchall()
+        }
+        label_counts: dict[str, dict[int, int]] = {}
+        for row in db.execute(
+            "SELECT capture_id, class_id, COUNT(*) AS count FROM annotations GROUP BY capture_id, class_id"
+        ).fetchall():
+            label_counts.setdefault(row["capture_id"], {0: 0, 1: 0})[row["class_id"]] = row["count"]
+    captures = [
+        {
+            **dict(row),
+            "annotated": row["id"] in annotated_ids,
+            "aune_count": label_counts.get(row["id"], {}).get(0, 0),
+            "dippi_count": label_counts.get(row["id"], {}).get(1, 0),
+        }
+        for row in captures
+    ]
+
+    settings = get_settings()
+    cameras = camera_status(settings)
+
+    return templates.TemplateResponse(
+        request=request,
+        name="annotations.html",
+        context={
+            "captures": captures,
+            "state": state,
+            "device": device,
+            "counts": {key: counts.get(key, 0) for key in ("new", "keep", "discard")},
+            "settings": settings,
+            "cameras": cameras,
+            "annotated_counts": annotated_counts,
+        },
+    )
+
+
+@app.get("/annotate/{capture_id}", response_class=HTMLResponse)
+def annotate_page(
+    request: Request,
+    capture_id: str,
+    state: str = Query(default="all", pattern="^(all|new|keep|discard)$"),
+    device: str = Query(default="", max_length=100),
+):
+    capture = capture_row(capture_id)
+    settings = get_settings()
+    conditions = []
+    params: list[str] = []
+    if state != "all":
+        conditions.append("review_state = ?")
+        params.append(state)
+    if device:
+        conditions.append("device_id = ?")
+        params.append(device)
+    where_sql = f" WHERE {' AND '.join(conditions)}" if conditions else ""
+    sql = f"SELECT id FROM captures{where_sql} ORDER BY received_at DESC, id DESC LIMIT 1000"
+    with closing(connect_db()) as db:
+        image_ids = [row["id"] for row in db.execute(sql, params).fetchall()]
+    try:
+        current_index = image_ids.index(capture_id)
+    except ValueError:
+        image_ids.append(capture_id)
+        current_index = len(image_ids) - 1
+    previous_id = image_ids[current_index - 1] if current_index > 0 else None
+    next_id = image_ids[current_index + 1] if current_index + 1 < len(image_ids) else None
+    query = {"state": state}
+    if device:
+        query["device"] = device
+    query_string = urlencode(query)
+    previous_url = f"/annotate/{previous_id}?{query_string}" if previous_id else None
+    next_url = f"/annotate/{next_id}?{query_string}" if next_id else None
+    queue_url = f"/annotations?{query_string}"
+    advance_url = next_url or (previous_url if state != "new" else None) or queue_url
+    return templates.TemplateResponse(
+        request=request,
+        name="annotate.html",
+        context={
+            "capture": capture,
+            "camera_label": settings["camera_labels"].get(capture["device_id"], capture["device_id"]),
+            "state": state,
+            "device": device,
+            "previous_url": previous_url,
+            "next_url": next_url,
+            "advance_url": advance_url,
+            "image_number": current_index + 1,
+            "image_total": len(image_ids),
+            "queue_url": queue_url,
+        },
+    )
+
+
+@app.get("/api/captures/{capture_id}/annotations")
+def read_annotations(capture_id: str):
+    capture_row(capture_id)
+    with closing(connect_db()) as db:
+        saved = db.execute(
+            "SELECT updated_at FROM annotation_sets WHERE capture_id = ?", (capture_id,)
+        ).fetchone()
+        boxes = db.execute(
+            "SELECT class_id, x_center, y_center, box_width, box_height "
+            "FROM annotations WHERE capture_id = ? ORDER BY id",
+            (capture_id,),
+        ).fetchall()
+    return {"annotated": saved is not None, "updated_at": saved["updated_at"] if saved else None, "boxes": [dict(box) for box in boxes]}
+
+
+@app.put("/api/captures/{capture_id}/annotations")
+async def save_annotations(capture_id: str, request: Request):
+    capture_row(capture_id)
+    try:
+        payload = await request.json()
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        raise HTTPException(status_code=400, detail="Expected JSON annotation data")
+    boxes = payload.get("boxes") if isinstance(payload, dict) else None
+    if not isinstance(boxes, list) or len(boxes) > 100:
+        raise HTTPException(status_code=422, detail="boxes must be a list with at most 100 entries")
+    cleaned = []
+    for box in boxes:
+        if not isinstance(box, dict):
+            raise HTTPException(status_code=422, detail="Each box must be an object")
+        class_id = box.get("class_id")
+        if type(class_id) is not int or class_id not in (0, 1):
+            raise HTTPException(status_code=422, detail="class_id must be 0 (Aune) or 1 (Dippi)")
+        try:
+            coords = [float(box[key]) for key in ("x_center", "y_center", "width", "height")]
+        except (KeyError, TypeError, ValueError):
+            raise HTTPException(status_code=422, detail="Each box needs normalized center and size coordinates")
+        if not all(math.isfinite(value) for value in coords):
+            raise HTTPException(status_code=422, detail="Box coordinates must be finite numbers")
+        x_center, y_center, width, height = coords
+        if not (0 <= x_center <= 1 and 0 <= y_center <= 1 and 0 < width <= 1 and 0 < height <= 1):
+            raise HTTPException(status_code=422, detail="Box coordinates must be normalized between 0 and 1")
+        if x_center - width / 2 < 0 or x_center + width / 2 > 1 or y_center - height / 2 < 0 or y_center + height / 2 > 1:
+            raise HTTPException(status_code=422, detail="Boxes must stay within the image")
+        cleaned.append((capture_id, class_id, x_center, y_center, width, height))
+
+    now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    with closing(connect_db()) as db:
+        db.execute("BEGIN IMMEDIATE")
+        db.execute("DELETE FROM annotations WHERE capture_id = ?", (capture_id,))
+        db.executemany(
+            "INSERT INTO annotations (capture_id, class_id, x_center, y_center, box_width, box_height) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            cleaned,
+        )
+        db.execute(
+            "INSERT INTO annotation_sets (capture_id, updated_at) VALUES (?, ?) "
+            "ON CONFLICT(capture_id) DO UPDATE SET updated_at=excluded.updated_at",
+            (capture_id, now),
+        )
+        db.execute("UPDATE captures SET review_state = 'keep' WHERE id = ?", (capture_id,))
+        db.commit()
+    return {"ok": True, "annotated": True, "box_count": len(cleaned), "updated_at": now}
+
+
+@app.get("/datasets/export")
+def export_dataset(device: str):
+    device_id = clean_tag(device, "")
+    if not device_id or device_id != device:
+        raise HTTPException(status_code=400, detail="Invalid camera ID")
+    with closing(connect_db()) as db:
+        captures = db.execute(
+            "SELECT c.* FROM captures c JOIN annotation_sets a ON a.capture_id = c.id "
+            "WHERE c.device_id = ? AND c.review_state = 'keep' ORDER BY c.received_at, c.id",
+            (device_id,),
+        ).fetchall()
+        label_rows = db.execute(
+            "SELECT n.capture_id, n.class_id, n.x_center, n.y_center, n.box_width, n.box_height "
+            "FROM annotations n JOIN annotation_sets a ON a.capture_id = n.capture_id "
+            "JOIN captures c ON c.id = n.capture_id WHERE c.device_id = ? AND c.review_state = 'keep' ORDER BY n.id",
+            (device_id,),
+        ).fetchall()
+    captures = [capture for capture in captures if (IMAGE_DIR / capture["filename"]).is_file()]
+    if len(captures) < 2:
+        raise HTTPException(status_code=409, detail="Keep at least two available, annotated frames from this camera before exporting")
+
+    labels_by_capture: dict[str, list[str]] = {}
+    for row in label_rows:
+        labels_by_capture.setdefault(row["capture_id"], []).append(
+            f"{row['class_id']} {row['x_center']:.6f} {row['y_center']:.6f} {row['box_width']:.6f} {row['box_height']:.6f}"
+        )
+    splits = {"train": [], "val": []}
+    for capture in captures:
+        split = "val" if hashlib.sha256(capture["id"].encode()).digest()[0] % 5 == 0 else "train"
+        splits[split].append(capture)
+    if not splits["val"]:
+        splits["val"].append(splits["train"].pop())
+    if not splits["train"]:
+        splits["train"].append(splits["val"].pop())
+
+    temp = tempfile.NamedTemporaryFile(prefix="bunnycam-dataset-", suffix=".zip", delete=False)
+    archive_path = temp.name
+    temp.close()
+    try:
+        with zipfile.ZipFile(archive_path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+            for split in ("train", "val"):
+                archive.writestr(f"images/{split}/", "")
+                archive.writestr(f"labels/{split}/", "")
+            for split, split_captures in splits.items():
+                for capture in split_captures:
+                    source = IMAGE_DIR / capture["filename"]
+                    base = Path(capture["filename"]).stem
+                    archive.write(source, f"images/{split}/{base}.jpg")
+                    label_text = "\n".join(labels_by_capture.get(capture["id"], []))
+                    archive.writestr(f"labels/{split}/{base}.txt", label_text)
+            archive.writestr(
+                "dataset.yaml",
+                "path: .\ntrain: images/train\nval: images/val\n"
+                "names:\n  0: Aune\n  1: Dippi\nnc: 2\ntask: detect\n",
+            )
+            empty_count = sum(not labels_by_capture.get(capture["id"]) for capture in captures)
+            archive.writestr(
+                "README.txt",
+                f"Camera-specific Bunnycam dataset for {device_id}.\n"
+                f"Images: {len(captures)} total; {len(splits['train'])} train; {len(splits['val'])} validation.\n"
+                f"Frames with no rabbit boxes (negative examples): {empty_count}.\n"
+                "Class IDs: 0 = Aune, 1 = Dippi. Empty label files are intentional negative examples.\n"
+                "The split is deterministic by image ID; review it for near-duplicate frames before training.\n\n"
+                "Unzip this archive, then train with Ultralytics from the extracted directory, for example:\n"
+                "yolo detect train model=yolo11n.pt data=dataset.yaml imgsz=640 epochs=100\n",
+            )
+    except Exception:
+        Path(archive_path).unlink(missing_ok=True)
+        raise
+    return FileResponse(
+        archive_path,
+        media_type="application/zip",
+        filename=f"bunnycam-{device_id}-dataset.zip",
+        background=BackgroundTask(os.unlink, archive_path),
+    )
+
+
+@app.get("/api/models")
+def get_models():
+    return {
+        "models": model_entries(),
+        "active_model": active_model_name(),
+        "inference": "not_connected",
+    }
+
+
+@app.put("/api/models/upload")
+async def upload_model(request: Request, filename: str = Query()):
+    if not MODEL_NAME_PATTERN.fullmatch(filename):
+        raise HTTPException(
+            status_code=400,
+            detail="Model files must be named like Model 0.01-Name_of_cool_model_Luna_chooses.pt",
+        )
+    target = MODEL_DIR / filename
+    if target.exists():
+        raise HTTPException(status_code=409, detail="A model with that name already exists")
+    content_length = request.headers.get("content-length")
+    if content_length and content_length.isdigit() and int(content_length) > MAX_MODEL_BYTES:
+        raise HTTPException(status_code=413, detail="Model file exceeds the 1 GiB upload limit")
+
+    temporary_path: Path | None = None
+    total_bytes = 0
+    try:
+        with tempfile.NamedTemporaryFile(prefix=".model-upload-", suffix=".tmp", dir=MODEL_DIR, delete=False) as temp:
+            temporary_path = Path(temp.name)
+            async for chunk in request.stream():
+                total_bytes += len(chunk)
+                if total_bytes > MAX_MODEL_BYTES:
+                    raise HTTPException(status_code=413, detail="Model file exceeds the 1 GiB upload limit")
+                temp.write(chunk)
+        if total_bytes == 0:
+            raise HTTPException(status_code=400, detail="Uploaded model file is empty")
+        try:
+            os.link(temporary_path, target)
+        except FileExistsError as exc:
+            raise HTTPException(status_code=409, detail="A model with that name already exists") from exc
+        return {"ok": True, "filename": filename, "size_bytes": total_bytes}
+    finally:
+        if temporary_path is not None:
+            temporary_path.unlink(missing_ok=True)
+
+
+@app.post("/api/models/active")
+async def select_active_model(request: Request):
+    try:
+        payload = await request.json()
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        raise HTTPException(status_code=400, detail="Expected JSON model selection")
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=400, detail="Expected a model selection object")
+    filename = payload.get("filename") or None
+    if filename is not None:
+        if not isinstance(filename, str) or not MODEL_NAME_PATTERN.fullmatch(filename):
+            raise HTTPException(status_code=422, detail="Invalid model filename")
+        if not (MODEL_DIR / filename).is_file():
+            raise HTTPException(status_code=404, detail="Model file not found")
+    with closing(connect_db()) as db:
+        db.execute(
+            "INSERT INTO app_settings (setting_key, setting_value) VALUES ('active_model', ?) "
+            "ON CONFLICT(setting_key) DO UPDATE SET setting_value=excluded.setting_value",
+            (json.dumps(filename),),
+        )
+        db.commit()
+    return {"ok": True, "active_model": filename, "inference": "not_connected"}
+
+
+@app.post("/api/settings")
+async def save_settings(request: Request):
+    try:
+        payload = await request.json()
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        raise HTTPException(status_code=400, detail="Expected JSON settings")
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=400, detail="Expected a settings object")
+
+    updated = {}
+    bounds = {
+        "camera_stale_minutes": (1, 1440),
+        "low_storage_percent": (1, 50),
+    }
+    for key, (low, high) in bounds.items():
+        if key in payload:
+            value = payload[key]
+            if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
+                raise HTTPException(status_code=422, detail=f"{key} must be between {low} and {high}")
+            updated[key] = value
+
+    current = get_settings()
+    profiles = payload.get("camera_profiles", {})
+    if not isinstance(profiles, dict):
+        raise HTTPException(status_code=422, detail="camera_profiles must be an object")
+    for device_id, profile in profiles.items():
+        if device_id not in current["camera_profiles"] or not isinstance(profile, dict):
+            raise HTTPException(status_code=422, detail="Settings must belong to a known camera")
+        clean_profile = {}
+        for key in ("quiet_enabled",):
+            if key in profile:
+                if not isinstance(profile[key], bool):
+                    raise HTTPException(status_code=422, detail=f"{key} must be true or false")
+                clean_profile[key] = profile[key]
+        for key in ("quiet_start", "quiet_end"):
+            if key in profile:
+                value = profile[key]
+                if not isinstance(value, str) or not re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d", value):
+                    raise HTTPException(status_code=422, detail=f"{key} must be a 24-hour time")
+                clean_profile[key] = value
+        if "overstay_enabled" in profile:
+            if not isinstance(profile["overstay_enabled"], bool):
+                raise HTTPException(status_code=422, detail="overstay_enabled must be true or false")
+            clean_profile["overstay_enabled"] = profile["overstay_enabled"]
+        for key, low, high in (
+            ("brief_visit_seconds", 1, 3600),
+            ("extended_visit_seconds", 2, 7200),
+            ("overstay_visit_seconds", 3, 14400),
+        ):
+            if key in profile:
+                value = profile[key]
+                if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
+                    raise HTTPException(status_code=422, detail=f"{key} must be between {low} and {high}")
+                clean_profile[key] = value
+        merged = {**current["camera_profiles"][device_id], **clean_profile}
+        if merged["extended_visit_seconds"] <= merged["brief_visit_seconds"]:
+            raise HTTPException(status_code=422, detail="Extended visit must be longer than a brief visit")
+        if merged["overstay_enabled"] and merged["overstay_visit_seconds"] <= merged["extended_visit_seconds"]:
+            raise HTTPException(status_code=422, detail="Overstay threshold must be longer than an extended visit")
+        updated[f"camera_profile:{device_id}"] = merged
+
+    labels = payload.get("camera_labels", {})
+    if not isinstance(labels, dict):
+        raise HTTPException(status_code=422, detail="camera_labels must be an object")
+    for device_id, label in labels.items():
+        if device_id not in current["camera_labels"] or not isinstance(label, str) or not 1 <= len(label.strip()) <= 40:
+            raise HTTPException(status_code=422, detail="Camera labels must name a known camera and be 1–40 characters")
+        updated[f"camera_label:{device_id}"] = label.strip()
+
+    with closing(connect_db()) as db:
+        db.executemany(
+            "INSERT INTO app_settings (setting_key, setting_value) VALUES (?, ?) "
+            "ON CONFLICT(setting_key) DO UPDATE SET setting_value=excluded.setting_value",
+            [(key, json.dumps(value)) for key, value in updated.items()],
+        )
+        db.commit()
+    return {"ok": True, "settings": get_settings()}
+
+
+@app.get("/api/status")
+def status():
+    settings = get_settings()
+    return {
+        "cameras": camera_status(settings),
+        "storage": storage_status(settings["low_storage_percent"]),
+        "rabbit_detection": "not_configured",
+    }
+
+
+@app.post("/upload")
+async def upload(request: Request, type: str = "unknown", device: str = "unknown"):
+    """Accept raw image/jpeg POSTs from the existing ESP32 camera firmware."""
+    body = await request.body()
+    if not body:
+        raise HTTPException(status_code=400, detail="Empty image")
+    if len(body) > MAX_IMAGE_BYTES:
+        raise HTTPException(status_code=413, detail="Image exceeds 10 MiB limit")
+
+    try:
+        with Image.open(io.BytesIO(body)) as image:
+            if image.format != "JPEG":
+                raise HTTPException(status_code=415, detail="Expected a JPEG image")
+            image.verify()
+    except UnidentifiedImageError as exc:
+        raise HTTPException(status_code=415, detail="Invalid image") from exc
+
+    capture_id = secrets.token_hex(8)
+    filename = f"{datetime.now(timezone.utc):%Y%m%dT%H%M%S}_{capture_id}.jpg"
+    received_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    image_type = clean_tag(type, "unknown")
+    device_id = clean_tag(device, "unknown")
+    destination = IMAGE_DIR / filename
+    destination.write_bytes(body)
+
+    try:
+        with closing(connect_db()) as db:
+            db.execute(
+                "INSERT INTO captures (id, filename, device_id, image_type, received_at) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (capture_id, filename, device_id, image_type, received_at),
+            )
+            db.commit()
+    except Exception:
+        destination.unlink(missing_ok=True)
+        raise
+
+    return {"ok": True, "id": capture_id}
+
+
+@app.get("/images/{capture_id}")
+def image(capture_id: str):
+    return FileResponse(image_path_for(capture_id), media_type="image/jpeg")
+
+
+@app.post("/captures/{capture_id}/review")
+@app.post("/images/captures/{capture_id}/review")
+def review(
+    capture_id: str,
+    state: str = Query(pattern="^(keep|discard)$"),
+    return_state: str = Query(default="all", pattern="^(all|new|keep|discard)$"),
+    device: str = Query(default="", max_length=100),
+):
+    with closing(connect_db()) as db:
+        result = db.execute(
+            "UPDATE captures SET review_state = ? WHERE id = ?", (state, capture_id)
+        )
+        db.commit()
+    if result.rowcount == 0:
+        raise HTTPException(status_code=404, detail="Image not found")
+    return_query = {"state": return_state}
+    if device:
+        return_query["device"] = device
+    return RedirectResponse(url=f"/annotations?{urlencode(return_query)}", status_code=303)
+
+
+@app.get("/healthz")
+def health():
+    return {"ok": True}

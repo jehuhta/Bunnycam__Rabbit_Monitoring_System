@@ -1,0 +1,279 @@
+<!doctype html>
+<html lang="en" data-theme="mauve">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Annotate frame · Bunnycam</title>
+  <script>
+    try {
+      if (sessionStorage.getItem('bunnycam-annotate-scroll-y') !== null) {
+        document.documentElement.dataset.restoringScroll = 'true';
+        window.setTimeout(() => { delete document.documentElement.dataset.restoringScroll; }, 4000);
+      }
+    } catch (_) {}
+  </script>
+  <script>
+    try {
+      const savedTheme = localStorage.getItem('bunnycam-theme');
+      if (['light', 'dark', 'mauve'].includes(savedTheme)) document.documentElement.dataset.theme = savedTheme;
+    } catch (_) {}
+  </script>
+  <style>
+    :root { color-scheme:light; --page:#f3f5f2; --text:#202820; --panel:#fff; --border:#dfe5dc; --muted:#657066; --soft:#f5f7f4; --accent:#28663f; --accent-text:#fff; --secondary:#e4e9e4; --secondary-border:#879487; --success:#17663a; --error:#9b3024; --input:#fff; font:15px/1.5 system-ui,sans-serif; background:var(--page); color:var(--text); }
+    :root[data-theme="dark"] { color-scheme:dark; --page:#17191f; --text:#e5e7ee; --panel:#22252d; --border:#353944; --muted:#a2a8b5; --soft:#292d36; --accent:#3f8f5a; --accent-text:#fff; --secondary:#515966; --secondary-border:#737b88; --success:#a7e4b7; --error:#ffb4a8; --input:#191c23; }
+    :root[data-theme="mauve"] { color-scheme:dark; --page:#1e1e2e; --text:#cdd6f4; --panel:#181825; --border:#45475a; --muted:#a6adc8; --soft:#313244; --accent:#cba6f7; --accent-text:#1e1e2e; --secondary:#585b70; --secondary-border:#7d8098; --success:#a6e3a1; --error:#f38ba8; --input:#1e1e2e; }
+    html[data-restoring-scroll] body { visibility:hidden; }
+    * { box-sizing:border-box; } body { max-width:1100px; margin:auto; padding:1.2rem; }
+    h1 { margin:.2rem 0; } p { margin:.3rem 0 .8rem; color:var(--muted); }
+    a { color:var(--accent); } .panel { padding:1rem; margin:1rem 0; border:1px solid var(--border); border-radius:14px; background:var(--panel); }
+    .toolbar { display:flex; flex-wrap:wrap; gap:.6rem; align-items:center; }
+    button { border:0; border-radius:8px; padding:.55rem .85rem; background:var(--accent); color:var(--accent-text); font:inherit; cursor:pointer; }
+    button.secondary { background:var(--secondary); color:var(--text); border:1px solid var(--secondary-border); }
+    button.selected { outline:3px solid #cba6f788; outline-offset:2px; }
+    button.selected[data-class="0"] { background:#f38ba8; color:#1e1e2e; outline-color:#f38ba8; }
+    button.selected[data-class="1"] { background:#89b4fa; color:#1e1e2e; outline-color:#89b4fa; }
+    .button-link { display:inline-block; border-radius:8px; padding:.45rem .7rem; background:var(--accent); color:var(--accent-text); text-decoration:none; line-height:1.5; }
+    .button-link.secondary-link { background:var(--secondary); color:var(--text); border:1px solid var(--secondary-border); }
+    .stage { position:relative; width:min(100%, 980px); margin:1rem auto; line-height:0; }
+    .stage img { display:block; width:100%; height:auto; border-radius:8px; }
+    canvas { position:absolute; inset:0; width:100%; height:100%; touch-action:none; cursor:crosshair; }
+    canvas:focus { outline:3px solid var(--accent); outline-offset:3px; }
+    .keyboard-capture { position:fixed; left:-10000px; top:0; width:1px; height:1px; opacity:0; }
+    .message { min-height:1.5rem; color:var(--success); } .message.error { color:var(--error); }
+    @media(max-width:600px) { body { padding:.7rem; } .panel { padding:.75rem; } }
+  </style>
+</head>
+<body tabindex="-1">
+  <header><a href="/annotations">← Back to annotation queue</a><h1>Label this frame</h1>
+    <p>{{ camera_label }} · Image {{ image_number }} of {{ image_total }} · {{ capture.received_at.replace('T', ' ') }} UTC</p>
+  </header>
+  <section class="panel">
+    <p>Select a rabbit with the buttons or number keys, then drag with the left mouse button to draw its box. Click a box to select it. Saving with no boxes marks a frame as containing no visible rabbit.</p>
+    <div class="toolbar" style="margin-bottom:.75rem">
+      {% if previous_url %}<a class="button-link secondary-link" id="previous" href="{{ previous_url }}">← Previous</a>{% else %}<button type="button" class="secondary" disabled>← Previous</button>{% endif %}
+      {% if next_url %}<a class="button-link secondary-link" id="next" href="{{ next_url }}">Next →</a>{% else %}<button type="button" class="secondary" disabled>Next →</button>{% endif %}
+    </div>
+    <div class="toolbar" aria-label="Annotation controls">
+      <button type="button" class="selected" data-class="0">Aune · 1</button>
+      <button type="button" class="secondary" data-class="1">Dippi · 2</button>
+      <button type="button" class="secondary" id="undo">Undo last</button>
+      <button type="button" class="secondary" id="clear">Reset</button>
+      <button type="button" id="save">Save labels</button>
+      <button type="button" id="save-next">Save &amp; next</button>
+      <button type="button" class="secondary" id="discard-next">Discard &amp; next</button>
+    </div>
+    <p class="muted" style="margin-top:.6rem"><kbd>1</kbd> Aune · <kbd>2</kbd> Dippi · LMB drag draws a box · <kbd>R</kbd> Reset · <kbd>Space</kbd> Save &amp; next · <kbd>E</kbd> Discard &amp; next · <kbd>←</kbd>/<kbd>→</kbd> previous/next</p>
+    <div class="stage"><img id="frame" src="/images/{{ capture.id }}" alt="Frame to annotate"><canvas id="overlay" aria-label="Draw rabbit bounding boxes"></canvas></div>
+    <input id="keyboard-capture" class="keyboard-capture" type="text" autocomplete="off" tabindex="-1" aria-label="Keyboard shortcut input">
+    <div id="message" class="message" role="status">Loading saved labels…</div>
+  </section>
+  <script>
+    const captureId = {{ capture.id|tojson }};
+    const advanceUrl = {{ advance_url|tojson }};
+    const image = document.querySelector('#frame');
+    const canvas = document.querySelector('#overlay');
+    const keyboardCapture = document.querySelector('#keyboard-capture');
+    const ctx = canvas.getContext('2d');
+    const message = document.querySelector('#message');
+    const colors = ['#f38ba8', '#89b4fa'];
+    let boxes = [], selectedClass = 0, draft = null, dirty = false;
+    const classNames = ['Aune', 'Dippi'];
+    function focusKeyboardCapture() { keyboardCapture.focus({preventScroll:true}); }
+    const scrollKey = 'bunnycam-annotate-scroll-y';
+    if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
+    function rememberScrollPosition() { sessionStorage.setItem(scrollKey, String(window.scrollY)); }
+    function restoreScrollPosition() {
+      const saved = sessionStorage.getItem(scrollKey);
+      if (saved === null) return;
+      const restore = () => {
+        requestAnimationFrame(() => {
+          window.scrollTo(0, Number(saved));
+          requestAnimationFrame(() => {
+            sessionStorage.removeItem(scrollKey);
+            delete document.documentElement.dataset.restoringScroll;
+          });
+        });
+      };
+      if (image.complete && image.naturalHeight) restore();
+      else {
+        image.addEventListener('load', restore, {once:true});
+        image.addEventListener('error', restore, {once:true});
+      }
+    }
+    function resizeCanvas() {
+      if (!image.naturalWidth) return;
+      canvas.width = image.naturalWidth;
+      canvas.height = image.naturalHeight;
+      draw();
+    }
+    function draw() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      boxes.forEach(box => {
+        const x = (box.x_center - box.width / 2) * canvas.width;
+        const y = (box.y_center - box.height / 2) * canvas.height;
+        const width = box.width * canvas.width, height = box.height * canvas.height;
+        ctx.strokeStyle = colors[box.class_id]; ctx.lineWidth = Math.max(3, canvas.width / 400);
+        ctx.fillStyle = colors[box.class_id] + '26'; ctx.fillRect(x, y, width, height); ctx.strokeRect(x, y, width, height);
+        const label = classNames[box.class_id]; ctx.font = `bold ${Math.max(14, canvas.width / 55)}px system-ui`;
+        const labelWidth = ctx.measureText(label).width + 12; ctx.fillStyle = colors[box.class_id];
+        ctx.fillRect(x, Math.max(0, y - 28), labelWidth, 28); ctx.fillStyle = '#1e1e2e'; ctx.fillText(label, x + 6, Math.max(19, y - 8));
+      });
+      if (draft) {
+        const x1 = Math.min(draft.startX,draft.x) * canvas.width;
+        const y1 = Math.min(draft.startY,draft.y) * canvas.height;
+        const x2 = Math.max(draft.startX,draft.x) * canvas.width;
+        const y2 = Math.max(draft.startY,draft.y) * canvas.height;
+        ctx.strokeStyle = colors[draft.class_id]; ctx.lineWidth = Math.max(3, canvas.width / 400);
+        ctx.setLineDash([10, 7]); ctx.strokeRect(x1,y1,x2-x1,y2-y1); ctx.setLineDash([]);
+      }
+    }
+    function point(event) {
+      const rect = canvas.getBoundingClientRect();
+      return {x:Math.min(1,Math.max(0,(event.clientX - rect.left) / rect.width)), y:Math.min(1,Math.max(0,(event.clientY - rect.top) / rect.height))};
+    }
+    canvas.addEventListener('pointerdown', event => {
+      if (!canvas.width) return;
+      focusKeyboardCapture();
+      const p = point(event);
+      draft = {kind:'pointer',class_id:selectedClass,startX:p.x,startY:p.y,x:p.x,y:p.y};
+      canvas.setPointerCapture(event.pointerId); draw();
+    });
+    canvas.addEventListener('pointermove', event => {
+      const p = point(event);
+      if (!draft) return;
+      draft.x = p.x; draft.y = p.y; drawDraft();
+    });
+    function drawDraft() { draw(); }
+    function finishDraft() {
+      if (!draft) return;
+      const x1 = Math.min(draft.startX,draft.x), y1 = Math.min(draft.startY,draft.y);
+      const x2 = Math.max(draft.startX,draft.x), y2 = Math.max(draft.startY,draft.y);
+      if (x2-x1 > .004 && y2-y1 > .004) {
+        boxes.push({class_id:draft.class_id,x_center:(x1+x2)/2,y_center:(y1+y2)/2,width:x2-x1,height:y2-y1});
+        dirty = true;
+      } else {
+        message.textContent = 'Box was too small; drag farther to draw one.';
+      }
+      draft = null; draw();
+    }
+    canvas.addEventListener('pointerup', () => {
+      if (draft?.kind === 'pointer') finishDraft();
+      focusKeyboardCapture();
+    });
+    canvas.addEventListener('pointercancel', () => {
+      if (draft?.kind === 'pointer') finishDraft();
+      focusKeyboardCapture();
+    });
+    function numberClass(event) {
+      const key = (event.key || '').toLowerCase(), code = event.code || '', codeNumber = event.keyCode;
+      if (key === '1' || code === 'Digit1' || code === 'Numpad1' || codeNumber === 49 || codeNumber === 97) return 0;
+      if (key === '2' || code === 'Digit2' || code === 'Numpad2' || codeNumber === 50 || codeNumber === 98) return 1;
+      return null;
+    }
+    function chooseClass(classId) {
+      selectedClass = classId;
+      document.querySelectorAll('[data-class]').forEach(item => {
+        const selected = Number(item.dataset.class) === selectedClass;
+        item.classList.toggle('selected', selected);
+        item.classList.toggle('secondary', !selected);
+      });
+    }
+    document.querySelectorAll('[data-class]').forEach(button => button.addEventListener('click', () => chooseClass(Number(button.dataset.class))));
+    document.querySelector('#undo').addEventListener('click', () => { if (boxes.length) { boxes.pop(); dirty = true; } draw(); });
+    function resetAnnotations() {
+      if (boxes.length) dirty = true;
+      boxes = []; draft = null; draw();
+      message.textContent = 'All boxes reset.';
+    }
+    document.querySelector('#clear').addEventListener('click', resetAnnotations);
+    async function saveAnnotations() {
+      message.classList.remove('error'); message.textContent = 'Saving labels…';
+      try {
+        const response = await fetch(`/api/captures/${captureId}/annotations`, {
+          method:'PUT', headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({boxes:boxes.map(({class_id,x_center,y_center,width,height}) => ({class_id,x_center,y_center,width,height}))})
+        });
+        const result = await response.json(); if (!response.ok) throw new Error(result.detail || 'Could not save labels');
+        dirty = false; message.textContent = `Saved ${result.box_count} box${result.box_count === 1 ? '' : 'es'}.`;
+        return true;
+      } catch (error) { message.textContent = error.message; message.classList.add('error'); }
+      return false;
+    }
+    document.querySelector('#save').addEventListener('click', saveAnnotations);
+    async function saveAndAdvance() {
+      if (!await saveAnnotations()) return;
+      message.textContent = 'Saved and kept. Moving to the next frame…';
+      rememberScrollPosition();
+      location.assign(advanceUrl);
+    }
+    document.querySelector('#save-next').addEventListener('click', saveAndAdvance);
+    async function navigate(url) {
+      if (!url) return;
+      if (dirty && !await saveAnnotations()) return;
+      rememberScrollPosition();
+      location.href = url;
+    }
+    document.querySelector('#previous')?.addEventListener('click', event => { event.preventDefault(); navigate(event.currentTarget.href); });
+    document.querySelector('#next')?.addEventListener('click', event => { event.preventDefault(); navigate(event.currentTarget.href); });
+    async function discardAndAdvance() {
+      message.textContent = 'Discarding frame…'; message.classList.remove('error');
+      try {
+        const response = await fetch(`/images/captures/${captureId}/review?state=discard`, {method:'POST'});
+        if (!response.ok) throw new Error('Could not discard frame');
+        rememberScrollPosition();
+        location.assign(advanceUrl);
+      } catch (error) { message.textContent = error.message; message.classList.add('error'); }
+    }
+    document.querySelector('#discard-next').addEventListener('click', discardAndAdvance);
+    window.addEventListener('keydown', async event => {
+      const active = document.activeElement;
+      if (event.ctrlKey || event.metaKey || event.altKey || (active?.matches('input,textarea,select,[contenteditable="true"]') && active !== keyboardCapture)) return;
+      const classId = numberClass(event);
+      if (event.repeat && classId === null) return;
+      const key = (event.key || '').toLowerCase();
+      const code = event.code || '';
+      const keyCode = event.keyCode;
+      if (key === 'arrowleft' || keyCode === 37) {
+        event.preventDefault();
+        event.stopPropagation();
+        const link = document.querySelector('#previous');
+        if (link) await navigate(link.href);
+      } else if (key === 'arrowright' || keyCode === 39) {
+        event.preventDefault();
+        event.stopPropagation();
+        const link = document.querySelector('#next');
+        if (link) await navigate(link.href);
+      } else if (classId === 0) {
+        event.preventDefault();
+        event.stopPropagation();
+        chooseClass(0);
+      } else if (classId === 1) {
+        event.preventDefault();
+        event.stopPropagation();
+        chooseClass(1);
+      } else if (key === 'r' || code === 'KeyR' || keyCode === 82) {
+        event.preventDefault();
+        event.stopPropagation();
+        resetAnnotations();
+      } else if (key === ' ' || code === 'Space' || keyCode === 32) {
+        event.preventDefault();
+        event.stopPropagation();
+        await saveAndAdvance();
+      } else if (key === 'e' || code === 'KeyE' || keyCode === 69) {
+        event.preventDefault();
+        event.stopPropagation();
+        await discardAndAdvance();
+      }
+    }, true);
+    image.addEventListener('load', resizeCanvas);
+    window.addEventListener('resize', draw);
+    restoreScrollPosition();
+    fetch(`/api/captures/${captureId}/annotations`).then(response => response.json()).then(data => {
+      boxes = (data.boxes || []).map(box => ({class_id:box.class_id,x_center:box.x_center,y_center:box.y_center,width:box.box_width,height:box.box_height}));
+      dirty = false; message.textContent = data.annotated ? `Loaded ${boxes.length} saved box${boxes.length === 1 ? '' : 'es'}.` : 'Draw boxes around visible rabbits, or save this as an empty frame.';
+      if (image.complete) resizeCanvas();
+      focusKeyboardCapture();
+    }).catch(() => { message.textContent = 'Could not load saved labels.'; message.classList.add('error'); });
+  </script>
+</body>
+</html>
