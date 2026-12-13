@@ -91,7 +91,7 @@
 </head>
 <body>
   <header>
-    <div><h1>Bunnycam</h1><p>Rabbit monitoring · dataset review</p></div>
+    <div><h1>Bunnycam</h1><p>Rabbit monitoring · dataset review · auto-updating camera previews</p></div>
     <div class="row">
     <nav aria-label="Main tabs">
       <a href="/" aria-current="page">Dashboard</a>
@@ -111,9 +111,9 @@
       <article class="panel camera-card" data-camera="{{ camera.device_id }}">
         <div class="camera-title"><h2>{{ camera.label }}</h2><span class="status {{ camera.state }}" data-camera-state>{{ camera.state|capitalize }}</span></div>
         {% if camera.latest_id %}
-          <img data-camera-image src="/images/{{ camera.latest_id }}" alt="Latest frame from {{ camera.label }}">
+          <img data-camera-image data-capture-id="{{ camera.latest_id }}" src="/images/{{ camera.latest_id }}" alt="Latest frame from {{ camera.label }}">
         {% else %}
-          <div class="placeholder">Waiting for the first camera frame</div>
+          <div class="placeholder" data-camera-placeholder>Waiting for the first camera frame</div>
         {% endif %}
         <p class="meta">Camera {{ camera.device_id }} · Latest upload <span data-camera-age>{{ format_age(camera.age_seconds) }}</span></p>
         <div class="metric"><strong>Last rabbit seen</strong><span class="muted">Timer starts when the detection model records sightings</span></div>
@@ -186,7 +186,7 @@
 
   </main>
 
-  <footer>Frames and settings are stored on the Raspberry Pi. Bunny sightings and visit labels will remain unavailable until the new model is connected.</footer>
+  <footer>Camera previews check for uploads every 5 seconds; the current ESP32 firmware sends a still about every 30 seconds, so this is an automatically refreshed snapshot view, not continuous video. Frames and settings are stored on the Raspberry Pi. Bunny sightings and visit labels will remain unavailable until the new model is connected.</footer>
   <script>
     const themeSelect = document.querySelector('#theme-select');
     themeSelect.value = document.documentElement.dataset.theme || 'mauve';
@@ -255,8 +255,20 @@
           badge.className = `status ${camera.state}`;
           card.querySelector('[data-camera-age]').textContent = formatAge(camera.age_seconds);
           let image = card.querySelector('[data-camera-image]');
-          if (camera.latest_id && image && !image.src.includes(camera.latest_id)) image.src = `/images/${camera.latest_id}`;
-          if (camera.latest_id && !image) location.reload();
+          if (camera.latest_id) {
+            if (!image) {
+              image = document.createElement('img');
+              image.dataset.cameraImage = '';
+              image.alt = `Latest frame from ${camera.label}`;
+              const placeholder = card.querySelector('[data-camera-placeholder]');
+              if (placeholder) placeholder.replaceWith(image);
+              else card.insertBefore(image, card.querySelector('[data-camera-age]').closest('p'));
+            }
+            if (image.dataset.captureId !== camera.latest_id) {
+              image.dataset.captureId = camera.latest_id;
+              image.src = `/images/${encodeURIComponent(camera.latest_id)}`;
+            }
+          }
         });
         const storage = data.storage;
         document.querySelector('#storage-free').textContent = `${formatBytes(storage.free_bytes)} free`;
@@ -302,7 +314,8 @@
       } catch (error) { message.textContent = error.message; }
     });
     refreshStatus();
-    setInterval(refreshStatus, 30000);
+    // The camera uploads a still every 30 seconds; poll more often so new frames show up promptly.
+    setInterval(refreshStatus, 5000);
   </script>
 </body>
 </html>

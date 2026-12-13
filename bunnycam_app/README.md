@@ -5,7 +5,7 @@ A small Raspberry Pi web app for receiving ESP32 JPEG frames, checking camera an
 ## Dashboard features
 
 - Separate Dashboard and Annotations tabs for camera/storage health versus frame review and labeling.
-- Latest frame and upload freshness for each camera; camera status is configurable.
+- Auto-updating latest-frame previews and upload freshness for each camera; the dashboard checks for new frames every 5 seconds. The current ESP32 firmware sends stills about every 30 seconds, so previews are refreshed snapshots rather than continuous video.
 - USB/filesystem capacity, free space, mount point, and a configurable low-space warning threshold.
 - Per-box display names, quiet-hour preferences, and brief, extended, and optional overstay thresholds in seconds.
 - Keep/discard review queue for collected images.
