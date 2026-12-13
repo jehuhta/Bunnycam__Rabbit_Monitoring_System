@@ -158,6 +158,11 @@
     <section class="panel" aria-labelledby="sightings-chart-title">
       <div class="row">
         <div><h2 id="sightings-chart-title">Rabbit visits by time of day</h2><p class="muted">Visits from the last 30 days · local 24-hour time</p></div>
+        <label for="sightings-x-limit">X-axis limit
+          <select id="sightings-x-limit" aria-label="X-axis upper limit in hours">
+            <option value="24">24 hrs</option><option value="12">12 hrs</option><option value="8">8 hrs</option><option value="4">4 hrs</option>
+          </select>
+        </label>
       </div>
       <div class="sighting-legend" aria-label="Chart legend">
         <span class="legend-item">
@@ -189,6 +194,18 @@
     const chartNote=document.querySelector('#sightings-chart-note');
     const rabbitArt=new Image();rabbitArt.src='/assets/rabbit-illustrations.png';
     let sightingVisits=[];
+    const xLimitSelect=document.querySelector('#sightings-x-limit');
+    let xAxisLimitHours=24;
+    try{
+      const savedLimit=Number(localStorage.getItem('bunnycam-sightings-x-limit'));
+      if([4,8,12,24].includes(savedLimit))xAxisLimitHours=savedLimit;
+    }catch(_){}
+    xLimitSelect.value=String(xAxisLimitHours);
+    xLimitSelect.addEventListener('change',()=>{
+      xAxisLimitHours=Number(xLimitSelect.value);
+      try{localStorage.setItem('bunnycam-sightings-x-limit',String(xAxisLimitHours))}catch(_){}
+      drawSightingsChart();
+    });
     const rabbitCrops={aune:{x:320,y:355,w:210,h:190},dippi:{x:215,y:419,w:105,h:93}};
     function formatVisitDuration(seconds){
       if(seconds<60)return `${seconds}s`;
@@ -217,15 +234,16 @@
         sightingCtx.fillStyle=muted;sightingCtx.fillText(formatVisitDuration(seconds),plot.left-9,y);
       }
       sightingCtx.textAlign='center';sightingCtx.textBaseline='top';
-      for(let hour=0;hour<=24;hour+=6){
-        const x=plot.left+plotWidth*hour/24;
+      for(let tick=0;tick<=4;tick++){
+        const hour=xAxisLimitHours*tick/4;
+        const x=plot.left+plotWidth*tick/4;
         sightingCtx.strokeStyle=grid;sightingCtx.beginPath();sightingCtx.moveTo(x,plot.top);sightingCtx.lineTo(x,plot.bottom);sightingCtx.stroke();
-        sightingCtx.fillStyle=muted;sightingCtx.fillText(`${String(hour).padStart(2,'0')}:00`,x,plot.bottom+10);
+        sightingCtx.fillStyle=muted;sightingCtx.fillText(`${hour} hrs`,x,plot.bottom+10);
       }
       if(rabbitArt.complete&&rabbitArt.naturalWidth){
-        sightingVisits.forEach(visit=>{
+        sightingVisits.filter(visit=>visit.time_minutes<=xAxisLimitHours*60).forEach(visit=>{
           const crop=rabbitCrops[visit.rabbit_id];if(!crop)return;
-          const x=plot.left+plotWidth*visit.time_minutes/1440;
+          const x=plot.left+plotWidth*visit.time_minutes/(xAxisLimitHours*60);
           const y=plot.bottom-plotHeight*Math.min(visit.duration_seconds/60,maxMinutes)/maxMinutes;
           const icon=visit.rabbit_id==='aune'?26:23;
           sightingCtx.save();sightingCtx.beginPath();sightingCtx.arc(x,y,icon/2+2,0,Math.PI*2);sightingCtx.fillStyle=style.getPropertyValue('--panel').trim();sightingCtx.fill();sightingCtx.clip();
@@ -234,7 +252,8 @@
           sightingCtx.strokeStyle=visit.rabbit_id==='aune'?'#b8875b':'#9ba3c1';sightingCtx.lineWidth=1.5;sightingCtx.beginPath();sightingCtx.arc(x,y,icon/2+1,0,Math.PI*2);sightingCtx.stroke();
         });
       }
-      chartNote.textContent=sightingVisits.length?`${sightingVisits.length} visits plotted. Hover or tap a point for its start time, duration, and frame count.`:'No detector sightings recorded yet.';
+      const visibleCount=sightingVisits.filter(visit=>visit.time_minutes<=xAxisLimitHours*60).length;
+      chartNote.textContent=sightingVisits.length?`${visibleCount} of ${sightingVisits.length} visits shown before ${xAxisLimitHours} hrs. Hover or tap a point for its start time, duration, and frame count.`:'No detector sightings recorded yet.';
     }
     async function refreshSightings(){
       try{const response=await fetch('/api/sighting-visits',{cache:'no-store'});if(!response.ok)return;sightingVisits=(await response.json()).visits||[];drawSightingsChart()}catch(_){}
@@ -248,8 +267,8 @@
       const maxDuration=Math.max(0,...sightingVisits.map(visit=>visit.duration_seconds));
       const maxMinutes=Math.max(5,Math.ceil(maxDuration/60/5)*5);
       let nearest=null,distance=Infinity;
-      for(const visit of sightingVisits){
-        const x=plot.left+(plot.right-plot.left)*visit.time_minutes/1440;
+      for(const visit of sightingVisits.filter(item=>item.time_minutes<=xAxisLimitHours*60)){
+        const x=plot.left+(plot.right-plot.left)*visit.time_minutes/(xAxisLimitHours*60);
         const y=plot.bottom-(plot.bottom-plot.top)*Math.min(visit.duration_seconds/60,maxMinutes)/maxMinutes;
         const d=Math.hypot(event.clientX-rect.left-x,event.clientY-rect.top-y);
         if(d<distance){nearest=visit;distance=d}
