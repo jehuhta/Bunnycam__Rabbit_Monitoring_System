@@ -11,6 +11,7 @@ Bunnycam is being built around two cameras, one at each litter box. The current 
 - ESP32-S3 cameras upload JPEG frames over the local Wi-Fi network.
 - The dashboard auto-refreshes each camera's latest frame and connection freshness, plus USB storage capacity and free space. It checks for new uploads every 5 seconds; the current ESP32 firmware sends stills about every 30 seconds, so the previews are not continuous video.
 - The dashboard has per-rabbit last-seen timers, ready for the detector to report sightings.
+- A sightings scatter plot is ready to show visits by local time of day and observed duration, using the Aune and Dippi illustrations as its point markers. It fills in once the detector is connected.
 - The review queue lets us keep or discard frames, filter by camera, and compare kept-frame counts for Aune, Dippi, and empty-box examples.
 - The annotator supports bounding boxes for Aune and Dippi, negative examples, and keyboard shortcuts.
 - A separate Settings tab stores warning/alert durations and colors, camera settings, model selection, storage thresholds, and opt-in image retention cleanup. Phone notifications are planned after the detector is ready.

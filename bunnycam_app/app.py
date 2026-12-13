@@ -1016,6 +1016,55 @@ def status():
     }
 
 
+@app.get("/api/sighting-visits")
+def sighting_visits():
+    """Group nearby detector frames into observed rabbit visits from the last 30 days."""
+    cutoff = (datetime.now(timezone.utc) - timedelta(days=30)).isoformat(timespec="seconds")
+    with closing(connect_db()) as db:
+        rows = db.execute(
+            """SELECT rs.rabbit_id, rs.detected_at
+               FROM rabbit_sightings rs JOIN captures c ON c.id = rs.capture_id
+               WHERE rs.detected_at >= ?
+               ORDER BY rs.detected_at ASC, rs.capture_id ASC""",
+            (cutoff,),
+        ).fetchall()
+
+    visits = []
+    active = {}
+
+    def finish(rabbit_id: str) -> None:
+        visit = active.pop(rabbit_id)
+        local_start = visit["start"].astimezone()
+        visits.append({
+            "rabbit_id": rabbit_id,
+            "start_at": local_start.isoformat(),
+            "time_label": local_start.strftime("%Y-%m-%d %H:%M"),
+            "time_minutes": local_start.hour * 60 + local_start.minute + local_start.second / 60,
+            "duration_seconds": max(0, int((visit["end"] - visit["start"]).total_seconds())),
+            "frames": visit["frames"],
+        })
+
+    for row in rows:
+        try:
+            detected_at = datetime.fromisoformat(row["detected_at"].replace("Z", "+00:00"))
+            if detected_at.tzinfo is None:
+                detected_at = detected_at.replace(tzinfo=timezone.utc)
+        except ValueError:
+            continue
+        rabbit_id = row["rabbit_id"]
+        previous = active.get(rabbit_id)
+        if previous is not None and (detected_at - previous["end"]).total_seconds() <= 90:
+            previous["end"] = detected_at
+            previous["frames"] += 1
+        else:
+            if previous is not None:
+                finish(rabbit_id)
+            active[rabbit_id] = {"start": detected_at, "end": detected_at, "frames": 1}
+    for rabbit_id in tuple(active):
+        finish(rabbit_id)
+    return {"visits": visits, "days": 30, "session_gap_seconds": 90}
+
+
 @app.put("/api/captures/{capture_id}/detections")
 async def save_detections(capture_id: str, request: Request):
     capture = capture_row(capture_id)
@@ -1096,6 +1145,12 @@ async def upload(request: Request, type: str = "unknown", device: str = "unknown
 @app.get("/images/{capture_id}")
 def image(capture_id: str):
     return FileResponse(image_path_for(capture_id), media_type="image/jpeg")
+
+
+@app.get("/assets/rabbit-illustrations.png")
+def rabbit_illustrations():
+    # The dashboard README screenshot contains the original Aune and Dippi drawings.
+    return FileResponse(BASE_DIR.parent / "hardware" / "images" / "dashboard.png", media_type="image/png")
 
 
 @app.post("/captures/{capture_id}/review")

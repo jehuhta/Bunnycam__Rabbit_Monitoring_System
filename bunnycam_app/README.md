@@ -19,6 +19,8 @@ Catppuccin Mauve is the default theme; Light and Dark are also available. Theme 
 
 Quiet hours, visit thresholds, overstay preferences, and rabbit warning/alert thresholds are saved settings for the future detection and alert system. Dashboard sighting timers stay empty until a detector posts results. Phone notifications are not configured yet.
 
+The dashboard also groups detector frames into visit sessions (90 seconds between frames starts a new visit) and plots visits from the previous 30 days by local start time and observed duration. A single-frame visit has a zero-second observed span. The chart remains empty until sightings are recorded.
+
 Automatic image cleanup is disabled by default. In Settings, enable it and choose an age in days to remove older image files and their annotations. When enabled, cleanup runs on save and hourly while the app is running.
 
 ## Building a training dataset

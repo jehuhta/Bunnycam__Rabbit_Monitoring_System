@@ -56,6 +56,11 @@
     .rabbit-state { display:inline-block; margin-top:.5rem; border-radius:999px; padding:.2rem .65rem; background:var(--soft2); font-size:.82rem; }
     .rabbit-card[data-state="warning"] .rabbit-state { color:#1e1e2e; background:var(--warning-color); }
     .rabbit-card[data-state="alert"] .rabbit-state { color:#1e1e2e; background:var(--alert-color); }
+    .sightings-chart { width:100%; height:380px; display:block; }
+    .sighting-legend { display:flex; align-items:center; gap:1.2rem; flex-wrap:wrap; margin:.6rem 0; }
+    .legend-item { display:flex; align-items:center; gap:.45rem; }
+    .legend-icon { width:34px; height:34px; border-radius:50%; overflow:hidden; border:2px solid var(--border); background:var(--soft2); }
+    .chart-note { min-height:1.4rem; }
     .camera-card { overflow:hidden; }
     .camera-title { display:flex; align-items:center; justify-content:space-between; gap:.6rem; }
     .camera-card img { width:100%; aspect-ratio:4/3; object-fit:contain; background:var(--preview); border-radius:8px; margin:.55rem 0; }
@@ -150,6 +155,25 @@
       <p class="meta" style="margin:.7rem 0 0">Thresholds and colors are configurable in Settings. Sighting timers begin when the model is connected.</p>
     </section>
 
+    <section class="panel" aria-labelledby="sightings-chart-title">
+      <div class="row">
+        <div><h2 id="sightings-chart-title">Rabbit visits by time of day</h2><p class="muted">Visits from the last 30 days · local 24-hour time</p></div>
+      </div>
+      <div class="sighting-legend" aria-label="Chart legend">
+        <span class="legend-item">
+          <svg class="legend-icon" viewBox="320 355 210 190" role="img" aria-label="Aune, brown rabbit"><image href="/assets/rabbit-illustrations.png" width="1440" height="1600" /></svg>
+          <span>Aune</span>
+        </span>
+        <span class="legend-item">
+          <svg class="legend-icon" viewBox="215 419 105 93" role="img" aria-label="Dippi, gray rabbit"><image href="/assets/rabbit-illustrations.png" width="1440" height="1600" /></svg>
+          <span>Dippi</span>
+        </span>
+      </div>
+      <canvas id="sightings-chart" class="sightings-chart" role="img" aria-label="Scatter plot of rabbit visit start time and observed duration"></canvas>
+      <p class="meta chart-note" id="sightings-chart-note" aria-live="polite">Waiting for model detections.</p>
+      <p class="meta">Each point represents one visit. Duration is the observed span from the first to last detected frame; a visit seen in one frame has a zero-second observed span. Detections separated by more than 90 seconds start a new visit.</p>
+    </section>
+
   </main>
 
   <footer>Camera previews check for uploads every 5 seconds; the current ESP32 firmware sends a still about every 30 seconds, so this is an automatically refreshed snapshot view, not continuous video. Sighting timers remain inactive until the detection model is connected.</footer>
@@ -160,6 +184,81 @@
       document.documentElement.dataset.theme = themeSelect.value;
       try { localStorage.setItem('bunnycam-theme', themeSelect.value); } catch (_) {}
     });
+    const sightingCanvas=document.querySelector('#sightings-chart');
+    const sightingCtx=sightingCanvas.getContext('2d');
+    const chartNote=document.querySelector('#sightings-chart-note');
+    const rabbitArt=new Image();rabbitArt.src='/assets/rabbit-illustrations.png';
+    let sightingVisits=[];
+    const rabbitCrops={aune:{x:320,y:355,w:210,h:190},dippi:{x:215,y:419,w:105,h:93}};
+    function formatVisitDuration(seconds){
+      if(seconds<60)return `${seconds}s`;
+      const minutes=Math.floor(seconds/60),remaining=seconds%60;
+      return remaining?`${minutes}m ${remaining}s`:`${minutes}m`;
+    }
+    function drawSightingsChart(){
+      const width=sightingCanvas.clientWidth;
+      if(!width)return;
+      const height=380,dpr=window.devicePixelRatio||1;
+      sightingCanvas.width=Math.round(width*dpr);sightingCanvas.height=Math.round(height*dpr);
+      sightingCtx.setTransform(dpr,0,0,dpr,0,0);
+      const style=getComputedStyle(document.documentElement);
+      const text=style.getPropertyValue('--text').trim(),muted=style.getPropertyValue('--muted').trim(),grid=style.getPropertyValue('--border').trim();
+      sightingCtx.clearRect(0,0,width,height);
+      const plot={left:66,right:width-20,top:18,bottom:height-50};
+      const plotWidth=plot.right-plot.left,plotHeight=plot.bottom-plot.top;
+      const maxDuration=Math.max(0,...sightingVisits.map(visit=>visit.duration_seconds));
+      const maxMinutes=Math.max(5,Math.ceil(maxDuration/60/5)*5);
+      sightingCtx.font='12px system-ui,sans-serif';sightingCtx.lineWidth=1;
+      sightingCtx.textBaseline='middle';sightingCtx.textAlign='right';
+      for(let tick=0;tick<=4;tick++){
+        const y=plot.bottom-plotHeight*tick/4;
+        const seconds=Math.round(maxMinutes*60*tick/4);
+        sightingCtx.strokeStyle=grid;sightingCtx.beginPath();sightingCtx.moveTo(plot.left,y);sightingCtx.lineTo(plot.right,y);sightingCtx.stroke();
+        sightingCtx.fillStyle=muted;sightingCtx.fillText(formatVisitDuration(seconds),plot.left-9,y);
+      }
+      sightingCtx.textAlign='center';sightingCtx.textBaseline='top';
+      for(let hour=0;hour<=24;hour+=6){
+        const x=plot.left+plotWidth*hour/24;
+        sightingCtx.strokeStyle=grid;sightingCtx.beginPath();sightingCtx.moveTo(x,plot.top);sightingCtx.lineTo(x,plot.bottom);sightingCtx.stroke();
+        sightingCtx.fillStyle=muted;sightingCtx.fillText(`${String(hour).padStart(2,'0')}:00`,x,plot.bottom+10);
+      }
+      sightingCtx.fillStyle=text;sightingCtx.textAlign='left';sightingCtx.textBaseline='middle';sightingCtx.save();
+      sightingCtx.translate(15,plot.top+plotHeight/2);sightingCtx.rotate(-Math.PI/2);sightingCtx.textAlign='center';sightingCtx.fillText('Observed visit duration',0,0);sightingCtx.restore();
+      if(rabbitArt.complete&&rabbitArt.naturalWidth){
+        sightingVisits.forEach(visit=>{
+          const crop=rabbitCrops[visit.rabbit_id];if(!crop)return;
+          const x=plot.left+plotWidth*visit.time_minutes/1440;
+          const y=plot.bottom-plotHeight*Math.min(visit.duration_seconds/60,maxMinutes)/maxMinutes;
+          const icon=visit.rabbit_id==='aune'?26:23;
+          sightingCtx.save();sightingCtx.beginPath();sightingCtx.arc(x,y,icon/2+2,0,Math.PI*2);sightingCtx.fillStyle=style.getPropertyValue('--panel').trim();sightingCtx.fill();sightingCtx.clip();
+          sightingCtx.drawImage(rabbitArt,crop.x,crop.y,crop.w,crop.h,x-icon/2,y-icon/2,icon,icon);
+          sightingCtx.restore();
+          sightingCtx.strokeStyle=visit.rabbit_id==='aune'?'#b8875b':'#9ba3c1';sightingCtx.lineWidth=1.5;sightingCtx.beginPath();sightingCtx.arc(x,y,icon/2+1,0,Math.PI*2);sightingCtx.stroke();
+        });
+      }
+      chartNote.textContent=sightingVisits.length?`${sightingVisits.length} visits plotted. Hover or tap a point for its start time, duration, and frame count.`:'No detector sightings recorded yet.';
+    }
+    async function refreshSightings(){
+      try{const response=await fetch('/api/sighting-visits',{cache:'no-store'});if(!response.ok)return;sightingVisits=(await response.json()).visits||[];drawSightingsChart()}catch(_){}
+    }
+    rabbitArt.addEventListener('load',drawSightingsChart);
+    window.addEventListener('resize',drawSightingsChart);
+    sightingCanvas.addEventListener('pointermove',event=>{
+      if(!sightingVisits.length)return;
+      const rect=sightingCanvas.getBoundingClientRect(),width=rect.width,height=rect.height;
+      const plot={left:66,right:width-20,top:18,bottom:height-50};
+      const maxDuration=Math.max(0,...sightingVisits.map(visit=>visit.duration_seconds));
+      const maxMinutes=Math.max(5,Math.ceil(maxDuration/60/5)*5);
+      let nearest=null,distance=Infinity;
+      for(const visit of sightingVisits){
+        const x=plot.left+(plot.right-plot.left)*visit.time_minutes/1440;
+        const y=plot.bottom-(plot.bottom-plot.top)*Math.min(visit.duration_seconds/60,maxMinutes)/maxMinutes;
+        const d=Math.hypot(event.clientX-rect.left-x,event.clientY-rect.top-y);
+        if(d<distance){nearest=visit;distance=d}
+      }
+      sightingCanvas.title=nearest&&distance<20?`${nearest.rabbit_id==='aune'?'Aune':'Dippi'} · ${nearest.time_label} · ${formatVisitDuration(nearest.duration_seconds)} · ${nearest.frames} detected frame${nearest.frames===1?'':'s'}`:'Rabbit visits by time of day';
+    });
+    refreshSightings();setInterval(refreshSightings,30000);
     const formatAge = seconds => {
       if (seconds === null) return 'No frames received';
       if (seconds < 60) return `${seconds}s ago`;
