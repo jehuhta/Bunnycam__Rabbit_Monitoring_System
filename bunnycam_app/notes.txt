@@ -1,0 +1,17 @@
+Bunnycam prototype follow-up notes
+==================================
+
+Sighting chart / visit tracking
+-------------------------------
+- The dashboard currently groups detected frames for the same rabbit into a visit while gaps are 90 seconds or less.
+- Visit duration is the observed span between the first and last detected frame; a one-frame visit has a duration of zero seconds.
+- This is a temporary estimate. When the detector pipeline is integrated, replace it with per-rabbit, per-camera confidence decay using elapsed time, separate enter/exit thresholds (hysteresis), and only successfully analyzed frames as negative evidence.
+- Camera outages or failed uploads must not lower a rabbit's confidence. Tune the decay rate and thresholds against labeled footage.
+- Use smoothed visit start/end times for the dashboard scatter plot and visit summaries.
+
+Before relying on the Pi deployment
+-----------------------------------
+- Confirm the systemd service writes BUNNYCAM_DATA_DIR to the USB-backed persistent data directory.
+- Back up the SQLite database and image directory before enabling automatic retention cleanup.
+- Confirm both ESP32 cameras upload to the Pi and the dashboard displays recent frames after deployment.
+- Phone notifications via ntfy are intentionally deferred until the model and detection pipeline are ready.

@@ -1149,8 +1149,8 @@ def image(capture_id: str):
 
 @app.get("/assets/rabbit-illustrations.png")
 def rabbit_illustrations():
-    # The dashboard README screenshot contains the original Aune and Dippi drawings.
-    return FileResponse(BASE_DIR.parent / "hardware" / "images" / "dashboard.png", media_type="image/png")
+    # This screenshot contains the original Aune and Dippi drawings used by the chart.
+    return FileResponse(BASE_DIR / "static" / "rabbit-illustrations.png", media_type="image/png")
 
 
 @app.post("/captures/{capture_id}/review")
