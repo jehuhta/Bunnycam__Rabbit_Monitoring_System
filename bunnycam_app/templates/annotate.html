@@ -27,6 +27,7 @@
     .stage img { display:block; width:100%; height:auto; border-radius:8px; }
     canvas { position:absolute; inset:0; width:100%; height:100%; touch-action:none; cursor:crosshair; }
     canvas:focus { outline:3px solid var(--accent); outline-offset:3px; }
+    .keyboard-capture { position:fixed; left:-10000px; top:0; width:1px; height:1px; opacity:0; }
     .message { min-height:1.5rem; color:var(--success); } .message.error { color:var(--error); }
     .legend { display:flex; gap:1rem; flex-wrap:wrap; color:var(--muted); font-size:.9rem; }
     .dot { display:inline-block; width:.7rem; height:.7rem; border-radius:50%; margin-right:.3rem; }
@@ -56,6 +57,7 @@
     <div class="legend"><span><i class="dot" style="background:#f38ba8"></i>Aune</span><span><i class="dot" style="background:#89b4fa"></i>Dippi</span><span id="current-class">Drawing: Aune</span><span id="box-count">0 boxes</span></div>
     <p class="muted" style="margin-top:.6rem"><kbd>1</kbd> Aune · <kbd>2</kbd> Dippi · LMB drag draws a box · <kbd>R</kbd> Reset · <kbd>Space</kbd> Save &amp; next · <kbd>E</kbd> Discard &amp; next · <kbd>←</kbd>/<kbd>→</kbd> previous/next</p>
     <div class="stage"><img id="frame" src="/images/{{ capture.id }}" alt="Frame to annotate"><canvas id="overlay" aria-label="Draw rabbit bounding boxes"></canvas></div>
+    <input id="keyboard-capture" class="keyboard-capture" type="text" autocomplete="off" tabindex="-1" aria-label="Keyboard shortcut input">
     <div id="message" class="message" role="status">Loading saved labels…</div>
   </section>
   <script>
@@ -63,6 +65,7 @@
     const advanceUrl = {{ advance_url|tojson }};
     const image = document.querySelector('#frame');
     const canvas = document.querySelector('#overlay');
+    const keyboardCapture = document.querySelector('#keyboard-capture');
     const ctx = canvas.getContext('2d');
     const boxCount = document.querySelector('#box-count');
     const currentClass = document.querySelector('#current-class');
@@ -70,6 +73,7 @@
     const colors = ['#f38ba8', '#89b4fa'];
     let boxes = [], selectedClass = 0, selectedBox = -1, draft = null, dirty = false, pointerPosition = null;
     const classNames = ['Aune', 'Dippi'];
+    function focusKeyboardCapture() { keyboardCapture.focus({preventScroll:true}); }
     function resizeCanvas() {
       if (!image.naturalWidth) return;
       canvas.width = image.naturalWidth;
@@ -108,6 +112,7 @@
     }
     canvas.addEventListener('pointerdown', event => {
       if (!canvas.width) return;
+      focusKeyboardCapture();
       const p = pointerPosition = point(event);
       selectedBox = boxes.findIndex(box => contains(box, p));
       draft = {kind:'pointer',class_id:selectedClass,startX:p.x,startY:p.y,x:p.x,y:p.y,selectBox:selectedBox};
@@ -206,7 +211,7 @@
     document.querySelector('#discard-next').addEventListener('click', discardAndAdvance);
     window.addEventListener('keydown', async event => {
       const active = document.activeElement;
-      if (event.ctrlKey || event.metaKey || event.altKey || active?.matches('input,textarea,select,[contenteditable="true"]')) return;
+      if (event.ctrlKey || event.metaKey || event.altKey || (active?.matches('input,textarea,select,[contenteditable="true"]') && active !== keyboardCapture)) return;
       if (event.repeat) return;
       const key = (event.key || '').toLowerCase();
       const code = event.code || '';
@@ -249,6 +254,7 @@
       boxes = (data.boxes || []).map(box => ({class_id:box.class_id,x_center:box.x_center,y_center:box.y_center,width:box.box_width,height:box.box_height}));
       dirty = false; message.textContent = data.annotated ? `Loaded ${boxes.length} saved box${boxes.length === 1 ? '' : 'es'}.` : 'Draw boxes around visible rabbits, or save this as an empty frame.';
       if (image.complete) resizeCanvas();
+      focusKeyboardCapture();
     }).catch(() => { message.textContent = 'Could not load saved labels.'; message.classList.add('error'); });
   </script>
 </body>
