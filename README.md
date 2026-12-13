@@ -1,126 +1,53 @@
-
 # Bunnycam
-<h3><i>Computer Vision Rabbit Health Monitoring System</i></h3>
 
-<p>An amateur project from a <strong>Machine Learning & Data Engineering</strong> student developer, built to solve a real problem: early detection of GI stasis in pet rabbits — a condition that can be fatal within hours if left untreated.</p>
+**A work-in-progress rabbit litter-box monitoring project for Dippi and Aune.**
 
-<br>
-<br>
+Bunnycam is being built around two cameras, one at each litter box. The current Raspberry Pi 5 app collects frames, helps us review and annotate them, and exports camera-specific datasets for training a new detection model.
 
+> **Current status:** the app is a data-collection and annotation MVP. Automated rabbit detection, visit tracking, and health alerts are not connected yet. Do not rely on Bunnycam for health decisions.
 
+## What works today
 
-<div align="center">
+- ESP32-S3 cameras upload JPEG frames over the local Wi-Fi network.
+- The dashboard shows each camera's latest frame and connection freshness, plus USB storage capacity and free space.
+- The review queue lets us keep or discard frames and filter by camera.
+- The annotator supports bounding boxes for Aune and Dippi, negative examples, and keyboard shortcuts.
+- Each camera can export a YOLO-ready ZIP with images, labels, and a dataset YAML file.
+- `.pt` model files can be uploaded and selected in the UI, but the selected model does not run inference yet.
+- Camera labels, quiet hours, brief and extended visit thresholds, and the optional overstay setting can be saved for later. They do not trigger detections or alerts yet.
 
-### <i> WORK IN PROGRESS </i>
+The Catppuccin Mauve theme is the default, with Light and Dark themes also available.
 
-  <br>
-  <br>
-  
-  
-  <img width="1054" height="622" alt="image" src="https://github.com/user-attachments/assets/a3c04e3d-8133-404c-8809-33070ffec9d0" />
-  
-  <img width="721" height="696" alt="image" src="https://github.com/user-attachments/assets/23dff2ea-df2a-4f7a-91a4-ce99ba1e1a03" />
-  
-  <img width="242" height="340" alt="image" src="https://github.com/user-attachments/assets/b9f37ab5-0366-4898-8020-a9833cc820c0" />
-  
-  <img width="1225" height="322" alt="image" src="https://github.com/user-attachments/assets/fe6db3ba-91a3-4911-b820-fd1f6b46c5a4" />
-  
-  <br>
-  <br>
+## Current architecture
 
+```text
+DFRobot ESP32-S3 AI Camera V1.1
+        │ JPEG over Wi-Fi
+        ▼
+FastAPI app on Raspberry Pi 5
+   ├── Dashboard and annotation UI
+   ├── SQLite metadata
+   └── Image and dataset files (configurable USB-backed data directory)
 
+Remote browser access, when enabled, is routed through Cloudflare Tunnel and Cloudflare Access.
+```
 
-</div>
+The Pi receives images and serves the interface. The new detection pipeline is planned, not active. We are creating fresh, separately exportable datasets for the two litter-box cameras; the older YOLO notebooks, checkpoints, and training runs in this repository are experiments and do not power the current app.
 
+## Repository map
 
-<br>
-<br>
-<br>
+- [`bunnycam_app/`](bunnycam_app/README.md) — web app, local setup, dataset export, and deployment notes.
+- [`ESP32_S3_CAM/BunnycamCapture/`](ESP32_S3_CAM/BunnycamCapture/BunnycamCapture.ino) — camera capture and upload firmware. Put Wi-Fi credentials in your local `secrets.h`; do not commit real credentials.
+- [`hardware/`](hardware/README.md) — enclosure and wall-mount CAD/STL files. The designs still need a physical fit check.
+- `YOLO/` and `runs/detect/` — earlier training experiments and results.
+- `node_red/` — an earlier dashboard prototype; the current dataset app uses FastAPI.
 
----
+## Run the app locally
 
-### <ins>The Problem</ins>
+Follow the detailed instructions in [`bunnycam_app/README.md`](bunnycam_app/README.md). In brief, the app runs on the Pi at `http://<pi-address>:8081/`; the annotation queue is at `/images`. Configure remote access through Cloudflare Access rather than exposing the app port directly to the internet.
 
-Rabbits are prone to **GI stasis**, a life-threatening condition where their digestive system slows or stops. Early detection is critical — one of the key indicators is a rabbit not visiting their litter box. This system monitors litter box visits **24/7** and alerts owners when intervention may be needed, making it a great supplement for rabbit health-monitoring.
+## Next milestone
 
-<br>
+Collect and review useful frames from both cameras, keep each camera's position stable while its dataset is being collected, then train and evaluate a new model. Detection, visit-duration tracking, sleep-time handling, and alerts will come after the dataset and model pipeline are ready.
 
----
-
-### <ins>Features</ins>
-
-- **AI-powered detection** — YOLO11s model identifies individual rabbits by name in real time
-- **Automated health alerts** — notifies owner's phones if a rabbit hasn't visited the litter box within a configurable time window
-- **Interactive dashboard** — live camera feed, visit history, statistics, and device status, accessible from anywhere in the world
-- **Image gallery** — browse and filter historical camera frames by date and time
-- **Dark mode & theming** — Vuetify-powered UI with user-controlled theme switching
-- **Privacy first** — all data stays on your own hardware, no third-party cloud services
-
-<br>
-
----
-
-### <ins>Architecture</ins>
-
-<div align="center">
-ESP32-S3 Cameras (WiFi)
-→ Flask REST API (Raspberry Pi 5)
-→ YOLO11s Inference
-→ DuckDB (predictions, scores, visit history)
-→ Node-RED Dashboard (frontend)
-→ Cloudflare Tunnel (public HTTPS access)
-</div>
-
-<br>
-
-
-- **ESP32-S3 FireBeetle** microcontrollers with OV2640 cameras send JPEG frames over WiFi via HTTP
-- **ESP32 WROOM** controls 850nm IR LED lighting for reliable night vision *(invisible to rabbits and humans)*
-- **Raspberry Pi 5** runs Flask for inference, Node-RED for the dashboard, and DuckDB for storage
-- **YOLO11s** model trained on *~3500 manually annotated images* via Label Studio
-- **Exponential decay scoring system** — prevents false positives by requiring sustained detections before triggering alerts
-- **Cloudflare Tunnel + Zero Trust Access** — secure public HTTPS with email-based authentication, no port forwarding required
-
-<br>
-
----
-
-### <ins>Stack</ins>
-
-| Component | Technology |
-|---|---|
-| Object Detection | YOLO11s (Ultralytics) |
-| Annotation | Label Studio |
-| Backend | Python, Flask |
-| Database | DuckDB |
-| Frontend | Node-RED Dashboard 2.0 (Vue/Vuetify) |
-| Microcontrollers | ESP32-S3, ESP32 WROOM |
-| Hosting | Cloudflare Tunnel |
-| Hardware | Raspberry Pi 5 |
-
-<br>
-
----
-
-### <ins>Budget</ins>
-
-Total build cost under **200 EUR**, including:
-- Raspberry Pi 5
-- ESP32-S3 camera modules
-- ESP32 WROOM IR controllers
-- 850nm IR LED strips
-- Storage & miscellaneous hardware
-
-<br>
-
----
-
-### <ins>Use-case</ins>
-
-Commercial pet monitoring solutions are *expensive*, *cloud-dependent*, and *not designed for rabbits* specifically. This project prioritises **privacy**, **affordability**, and **full ownership of your data** — while solving a genuinely useful problem for rabbit owners.
-
----
-
-<div align="center">
-<i>Built with care for Aune and Dippi.</i>
-</div>
+<div align="center"><i>Built with care for Aune and Dippi.</i></div>
