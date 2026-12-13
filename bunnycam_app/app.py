@@ -174,6 +174,10 @@ def init_db() -> None:
             )"""
         )
         db.execute(
+            "CREATE INDEX IF NOT EXISTS idx_captures_device_received "
+            "ON captures(device_id, received_at DESC, id DESC)"
+        )
+        db.execute(
             """CREATE TABLE IF NOT EXISTS app_settings (
                 setting_key TEXT PRIMARY KEY,
                 setting_value TEXT NOT NULL
@@ -307,8 +311,15 @@ def camera_status(settings: dict) -> list[dict]:
     with closing(connect_db()) as db:
         rows = db.execute(
             """SELECT device_id, id, filename, image_type, received_at
-               FROM captures AS c
-               WHERE received_at = (SELECT MAX(received_at) FROM captures WHERE device_id = c.device_id)
+               FROM captures
+               WHERE id IN (
+                   SELECT (
+                       SELECT frame.id FROM captures AS frame
+                       WHERE frame.device_id = devices.device_id
+                       ORDER BY frame.received_at DESC, frame.id DESC LIMIT 1
+                   )
+                   FROM (SELECT DISTINCT device_id FROM captures) AS devices
+               )
                ORDER BY device_id"""
         ).fetchall()
     latest = {row["device_id"]: row for row in rows}
