@@ -30,6 +30,8 @@
     button { border:0; border-radius:8px; padding:.55rem .85rem; background:var(--accent); color:var(--accent-text); font:inherit; cursor:pointer; }
     button.secondary { background:var(--secondary); color:var(--text); }
     button.selected { outline:3px solid #cba6f788; outline-offset:2px; }
+    button.selected[data-class="0"] { background:#f38ba8; color:#1e1e2e; outline-color:#f38ba8; }
+    button.selected[data-class="1"] { background:#89b4fa; color:#1e1e2e; outline-color:#89b4fa; }
     .button-link { display:inline-block; border-radius:8px; padding:.45rem .7rem; background:var(--accent); color:var(--accent-text); text-decoration:none; line-height:1.5; }
     .button-link.secondary-link { background:var(--secondary); color:var(--text); }
     .stage { position:relative; width:min(100%, 980px); margin:1rem auto; line-height:0; }
@@ -38,8 +40,6 @@
     canvas:focus { outline:3px solid var(--accent); outline-offset:3px; }
     .keyboard-capture { position:fixed; left:-10000px; top:0; width:1px; height:1px; opacity:0; }
     .message { min-height:1.5rem; color:var(--success); } .message.error { color:var(--error); }
-    .legend { display:flex; gap:1rem; flex-wrap:wrap; color:var(--muted); font-size:.9rem; }
-    .dot { display:inline-block; width:.7rem; height:.7rem; border-radius:50%; margin-right:.3rem; }
     @media(max-width:600px) { body { padding:.7rem; } .panel { padding:.75rem; } }
   </style>
 </head>
@@ -63,7 +63,6 @@
       <button type="button" id="save-next">Save &amp; next</button>
       <button type="button" class="secondary" id="discard-next">Discard &amp; next</button>
     </div>
-    <div class="legend"><span><i class="dot" style="background:#f38ba8"></i>Aune</span><span><i class="dot" style="background:#89b4fa"></i>Dippi</span><span id="current-class">Drawing: Aune</span><span id="box-count">0 boxes</span></div>
     <p class="muted" style="margin-top:.6rem"><kbd>1</kbd> Aune · <kbd>2</kbd> Dippi · LMB drag draws a box · <kbd>R</kbd> Reset · <kbd>Space</kbd> Save &amp; next · <kbd>E</kbd> Discard &amp; next · <kbd>←</kbd>/<kbd>→</kbd> previous/next</p>
     <div class="stage"><img id="frame" src="/images/{{ capture.id }}" alt="Frame to annotate"><canvas id="overlay" aria-label="Draw rabbit bounding boxes"></canvas></div>
     <input id="keyboard-capture" class="keyboard-capture" type="text" autocomplete="off" tabindex="-1" aria-label="Keyboard shortcut input">
@@ -76,8 +75,6 @@
     const canvas = document.querySelector('#overlay');
     const keyboardCapture = document.querySelector('#keyboard-capture');
     const ctx = canvas.getContext('2d');
-    const boxCount = document.querySelector('#box-count');
-    const currentClass = document.querySelector('#current-class');
     const message = document.querySelector('#message');
     const colors = ['#f38ba8', '#89b4fa'];
     let boxes = [], selectedClass = 0, selectedBox = -1, draft = null, dirty = false, pointerPosition = null;
@@ -131,7 +128,6 @@
         ctx.strokeStyle = colors[draft.class_id]; ctx.lineWidth = Math.max(3, canvas.width / 400);
         ctx.setLineDash([10, 7]); ctx.strokeRect(x1,y1,x2-x1,y2-y1); ctx.setLineDash([]);
       }
-      boxCount.textContent = `${boxes.length} ${boxes.length === 1 ? 'box' : 'boxes'}`;
     }
     function point(event) {
       const rect = canvas.getBoundingClientRect();
@@ -197,7 +193,6 @@
         item.classList.toggle('selected', selected);
         item.classList.toggle('secondary', !selected);
       });
-      currentClass.textContent = `Drawing: ${classNames[selectedClass]}`;
       message.textContent = `Selected ${classNames[selectedClass]}.`;
     }
     document.querySelectorAll('[data-class]').forEach(button => button.addEventListener('click', () => chooseClass(Number(button.dataset.class))));
