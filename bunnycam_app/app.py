@@ -442,7 +442,14 @@ def settings_page(request: Request):
     return templates.TemplateResponse(
         request=request,
         name="settings.html",
-        context={"settings": settings, "cameras": cameras},
+        context={
+            "settings": settings,
+            "cameras": cameras,
+            "storage": storage_status(settings["low_storage_percent"]),
+            "models": model_entries(),
+            "active_model": active_model_name(),
+            "format_bytes": format_bytes,
+        },
     )
 
 

@@ -150,41 +150,6 @@
       <p class="meta" style="margin:.7rem 0 0">Thresholds and colors are configurable in Settings. Sighting timers begin when the model is connected.</p>
     </section>
 
-    <section class="panel" aria-labelledby="model-title">
-      <div class="row">
-        <div><h2 id="model-title">Detection model</h2><p class="muted">Upload and select a versioned model checkpoint.</p></div>
-        <span class="status unknown">Inference not connected</span>
-      </div>
-      <div class="row">
-        <label for="active-model">Selected model
-          <select id="active-model">
-            <option value="" {% if not active_model %}selected{% endif %}>No model selected</option>
-            {% for model in models %}
-            <option value="{{ model.filename }}" {% if active_model == model.filename %}selected{% endif %}>{{ model.label }}</option>
-            {% endfor %}
-          </select>
-        </label>
-        <label for="model-file">Upload .pt checkpoint
-          <input id="model-file" type="file" accept=".pt,application/octet-stream">
-        </label>
-        <button type="button" id="upload-model">Upload and select</button>
-      </div>
-      <p class="meta">Name files like <code>Model 0.01-Name_of_cool_model_Luna_chooses.pt</code>. Checkpoints are stored with app data. Selecting a model records the chosen version; the detection pipeline is not connected yet.</p>
-      <p class="notice" id="model-message" role="status" aria-live="polite"></p>
-    </section>
-
-    <section class="panel" aria-labelledby="storage-title">
-      <div class="row"><div><h2 id="storage-title">Storage health</h2><p class="muted" id="storage-source">{{ storage.source }} · {{ storage.filesystem }} · {{ storage.mount_path }}</p></div>
-        <span class="status {% if storage.state == 'low' %}low{% else %}online{% endif %}" id="storage-state">{% if storage.state == 'low' %}Low space{% else %}Healthy{% endif %}</span>
-      </div>
-      <div class="storage-bar"><span id="storage-fill" class="{% if storage.state == 'low' %}low{% endif %}" style="width:{{ storage.used_percent }}%"></span></div>
-      <div class="metrics">
-        <div class="metric"><strong id="storage-free">{{ format_bytes(storage.free_bytes) }} free</strong><span class="muted">Available</span></div>
-        <div class="metric"><strong id="storage-capacity">{{ format_bytes(storage.used_bytes) }} / {{ format_bytes(storage.total_bytes) }}</strong><span class="muted">Used / total capacity</span></div>
-        <div class="metric"><strong id="storage-usb">{% if storage.usb_device %}USB drive detected{% else %}USB drive not detected{% endif %}</strong><span class="muted">Based on mounted storage device</span></div>
-      </div>
-    </section>
-
   </main>
 
   <footer>Camera previews check for uploads every 5 seconds; the current ESP32 firmware sends a still about every 30 seconds, so this is an automatically refreshed snapshot view, not continuous video. Sighting timers remain inactive until the detection model is connected.</footer>
@@ -194,42 +159,6 @@
     themeSelect.addEventListener('change', () => {
       document.documentElement.dataset.theme = themeSelect.value;
       try { localStorage.setItem('bunnycam-theme', themeSelect.value); } catch (_) {}
-    });
-    const modelSelect = document.querySelector('#active-model');
-    const modelFile = document.querySelector('#model-file');
-    const modelMessage = document.querySelector('#model-message');
-    async function saveActiveModel(filename) {
-      const response = await fetch('/api/models/active', {
-        method:'POST', headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({filename})
-      });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.detail || 'Could not select model');
-      modelMessage.textContent = filename ? `Selected ${filename.replace(/\.pt$/i, '')}.` : 'No model selected.';
-    }
-    modelSelect.addEventListener('change', async () => {
-      modelSelect.disabled = true;
-      try { await saveActiveModel(modelSelect.value); }
-      catch (error) { modelMessage.textContent = error.message; }
-      finally { modelSelect.disabled = false; }
-    });
-    document.querySelector('#upload-model').addEventListener('click', async event => {
-      const file = modelFile.files[0];
-      if (!file) { modelMessage.textContent = 'Choose a .pt checkpoint first.'; return; }
-      const button = event.currentTarget;
-      button.disabled = true; modelMessage.textContent = 'Uploading model…';
-      try {
-        const upload = await fetch(`/api/models/upload?filename=${encodeURIComponent(file.name)}`, {
-          method:'PUT', headers:{'Content-Type':'application/octet-stream'}, body:file
-        });
-        const result = await upload.json();
-        if (!upload.ok) throw new Error(result.detail || 'Could not upload model');
-        await saveActiveModel(result.filename);
-        const option = new Option(result.filename.replace(/\.pt$/i, ''), result.filename, true, true);
-        modelSelect.add(option);
-        modelFile.value = '';
-      } catch (error) { modelMessage.textContent = error.message; }
-      finally { button.disabled = false; }
     });
     const formatAge = seconds => {
       if (seconds === null) return 'No frames received';
@@ -280,16 +209,6 @@
           const state = {normal:'Within range',warning:'Warning threshold reached',alert:'Alert threshold reached',unknown:'Waiting for detector'};
           card.querySelector('[data-rabbit-state]').textContent = state[rabbit.state] || state.unknown;
         });
-        const storage = data.storage;
-        document.querySelector('#storage-free').textContent = `${formatBytes(storage.free_bytes)} free`;
-        document.querySelector('#storage-capacity').textContent = `${formatBytes(storage.used_bytes)} / ${formatBytes(storage.total_bytes)}`;
-        document.querySelector('#storage-fill').style.width = `${storage.used_percent}%`;
-        document.querySelector('#storage-fill').classList.toggle('low', storage.state === 'low');
-        const storageBadge = document.querySelector('#storage-state');
-        storageBadge.textContent = storage.state === 'low' ? 'Low space' : 'Healthy';
-        storageBadge.className = `status ${storage.state === 'low' ? 'low' : 'online'}`;
-        document.querySelector('#storage-source').textContent = `${storage.source} · ${storage.filesystem} · ${storage.mount_path}`;
-        document.querySelector('#storage-usb').textContent = storage.usb_device ? 'USB drive detected' : 'USB drive not detected';
       } catch (_) { /* Keep the last known dashboard state if briefly offline. */ }
     }
     refreshStatus();
