@@ -34,6 +34,30 @@ Remote browser access, when enabled, is routed through Cloudflare Tunnel and Clo
 
 The Pi receives images and serves the interface. The new detection pipeline is planned, not active. We are creating fresh, separately exportable datasets for the two litter-box cameras; the older YOLO notebooks, checkpoints, and training runs in this repository are experiments and do not power the current app.
 
+## Screenshots and CAD previews
+
+The web UI screenshots use synthetic example frames and a temporary local demo app. Storage and camera status values shown are illustrative; they are not live readings from the Raspberry Pi.
+
+### Web app
+
+![Dashboard with camera previews, model controls, storage health, and last-sighting placeholders](hardware/images/dashboard.png)
+
+![Dashboard settings for quiet hours, visit duration labels, overstay warnings, and health thresholds](hardware/images/dashboard-settings.png)
+
+![Annotation queue with camera filtering, review state, and Aune/Dippi label counts](hardware/images/annotation-queue.png)
+
+![Bounding-box annotator with Aune and Dippi labels and keyboard shortcuts](hardware/images/annotator.png)
+
+### ESP32 camera enclosure and mounts
+
+These are previews of the current OpenSCAD designs. The enclosure and mounts still need a physical fit and strength check after printing.
+
+![Open rear enclosure showing board mounts, USB-C opening, and hinge ears](hardware/images/enclosure-rear.png)
+
+![ESP32 camera enclosure on the adjustable wall mount](hardware/images/adjustable-mount.png)
+
+![ESP32 camera enclosure on the fixed downward-angle wall mount](hardware/images/fixed-down-mount.png)
+
 ## Repository map
 
 - [`bunnycam_app/`](bunnycam_app/README.md) — web app, local setup, dataset export, and deployment notes.
@@ -50,4 +74,3 @@ Follow the detailed instructions in [`bunnycam_app/README.md`](bunnycam_app/READ
 
 Collect and review useful frames from both cameras, keep each camera's position stable while its dataset is being collected, then train and evaluate a new model. Detection, visit-duration tracking, sleep-time handling, and alerts will come after the dataset and model pipeline are ready.
 
-<div align="center"><i>Built with care for Aune and Dippi.</i></div>
