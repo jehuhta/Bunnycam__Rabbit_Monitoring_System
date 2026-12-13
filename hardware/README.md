@@ -14,7 +14,7 @@
 
 The spring tabs click into the case's indexed sectors at five repeatable angles. The case ears sit outside the sealed housing and are clamped by M4 × 10 mm screws with washers, threaded into captive M4 nuts in the ears. To change the angle, loosen both pivot screws slightly, rotate the case until the detents seat at the desired click, then snug the screws. The wall plate uses four 4.5 mm screws. The case uses four M2 × 14 mm board screws and four M2.5 × 6 mm cover screws.
 
-The hinge ears have 0.6 mm nominal side clearance inside the bracket cheeks. The adjustable bracket's 30 mm wall offset leaves a larger tapered gap behind the case so it can sweep through its full angle range. The fixed bracket uses a 20 mm offset to bring the case closer to the wall.
+The hinge ears meet the bracket cheeks flush in the assembled model; the pivot screws clamp these faces together. The adjustable bracket's 30 mm wall offset leaves a tapered gap behind the case so it can sweep through its full angle range. The fixed bracket uses a 20 mm offset to bring the case closer to the wall.
 
 For a fixed installation, print `fixed_bracket` and assemble it with the rear case. Two rigid pins engage the selected angle's index holes, and a unique key tab prevents rotation. The default is 20° downward. To choose another fixed angle, change `fixed_angle` in the SCAD file and regenerate both parts together. Use the same M4 × 10 mm screws and captive nuts as on the adjustable version.
 
