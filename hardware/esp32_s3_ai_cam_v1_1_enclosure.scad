@@ -105,10 +105,8 @@ module rear() {
                 // Captive M4 nut pocket, open from the outside of each ear.
                 translate([side*(ear_outer_x+0.1),0,0]) rotate([0,-side*90,0]) cylinder(h=3.6,d=8.2,$fn=6);
             }
-            // Two solid bridges tie each external hinge ear back to the case sidewall.
-            for (a=[35,55])
-                translate([side*29.5,sector_r*sin(a),sector_r*cos(a)]) rotate([0,side*90,0])
-                    cylinder(h=2,d=8,center=false);
+            // Broad gusset ties the external hinge ear into the full-height case sidewall.
+            translate([side*30.9,20,16]) cube([2.8,14,12],center=true);
     }
 }
 }
