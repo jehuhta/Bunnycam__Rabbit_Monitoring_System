@@ -7,16 +7,16 @@
 - `rear`: board housing with indexed hinge sectors.
 - `cover`: screw-on front cover with a flared camera opening.
 - `bracket`: wall plate, hinge supports, and flexible detent tabs.
-- `fixed_bracket`: wall plate with rigid locating pins that hold the housing at 20° downward.
+- `fixed_bracket`: wall plate with rigid locating pins and screw locks for a fixed 20° downward angle.
 - `fit_test`: board outline and hole-pitch gauge.
 - `preview`: assembled adjustable case and bracket. Set `angle_deg` to 0, 10, 20, 30, or 40 degrees.
 - `fixed_preview`: assembled fixed-downward wall mount.
 
-The spring tabs click into the case's indexed sectors at five repeatable angles. The case ears sit outside the sealed housing and are clamped by M4 × 10 mm screws with washers, threaded into captive M4 nuts in the ears. To change the angle, loosen both pivot screws slightly, rotate the case until the detents seat at the desired click, then snug the screws. The wall plate uses four 4.5 mm screws. The case uses four M2 × 14 mm board screws and four M2.5 × 6 mm cover screws.
+The spring tabs click into the case's indexed sectors at five repeatable angles. Each side has two mechanical attachment points: an M4 pivot screw and an M3 angle-lock screw through the selected indexed hole. The M4 screws with washers thread into captive M4 nuts in the case ears; the M3 × 14 mm lock screws use washers and nuts on the inner side of the ears. To change the angle, loosen the M3 locks and M4 pivots slightly, rotate the case until the detents seat at the desired click, then retighten all four screws. The wall plate uses four 4.5 mm screws. The case uses four M2 × 14 mm board screws and four M2.5 × 6 mm cover screws.
 
 The hinge ears meet the bracket cheeks flush in the assembled model; the pivot screws clamp these faces together. The adjustable bracket's 30 mm wall offset leaves a tapered gap behind the case so it can sweep through its full angle range. The fixed bracket uses a 20 mm offset to bring the case closer to the wall.
 
-For a fixed installation, print `fixed_bracket` and assemble it with the rear case. Two rigid pins engage the selected angle's index holes, and a unique key tab prevents rotation. The default is 20° downward. To choose another fixed angle, change `fixed_angle` in the SCAD file and regenerate both parts together. Use the same M4 × 10 mm screws and captive nuts as on the adjustable version.
+For a fixed installation, print `fixed_bracket` and assemble it with the rear case. The rigid locators seat the 20° detents; the M3 lock screws provide the second attachment point on each side and prevent rotation. The default is 20° downward. To choose another fixed angle, change `fixed_angle` in the SCAD file and regenerate both parts together. Use the same M4 pivot screws and M3 lock screws as on the adjustable version.
 
 The case is closed except for the camera aperture and one USB-C opening. Set `usb_side` to `"north"`, `"south"`, `"east"`, or `"west"` to put that opening on the board edge where the USB-C connector sits. Orient the board accordingly before assembly. Buttons and microSD are enclosed.
 

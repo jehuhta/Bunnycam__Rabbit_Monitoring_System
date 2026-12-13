@@ -23,7 +23,7 @@ cover_screw_d = 2.8;
 pivot_z = 30;               // adjustable mount offset for clearance through full tilt range
 fixed_pivot_z = 20;         // compact wall clearance for the fixed 20-degree mount
 detent_r = 24;
-sector_r = 29;
+sector_r = 39;
 lock_r = 34;
 ear_x = 30.0;               // extend hinge ears 0.5 mm inward toward case wall
 ear_thickness = 7.5;
@@ -84,23 +84,13 @@ module rear() {
             difference() {
                 multmatrix([[0,0,side,side*ear_x],[1,0,0,0],[0,1,0,0],[0,0,0,1]])
                 linear_extrude(height=ear_thickness)
-                    union() {
                     difference() {
                         polygon(points=concat([[0,0]], [for (a=[-15:2:55]) [sector_r*sin(a),sector_r*cos(a)]]));
                         circle(d=4.5);
-                        for (a=concat(detent_angles,[fixed_angle]))
+                        for (a=concat(detent_angles,[fixed_angle])) {
                             translate([detent_r*sin(a),detent_r*cos(a)]) circle(d=4.2);
-                    }
-                    // Unique radial key tab: the fixed bracket can only engage at fixed_angle.
-                    difference() {
-                        polygon(points=[
-                            [22*sin(fixed_angle)-3*cos(fixed_angle),22*cos(fixed_angle)+3*sin(fixed_angle)],
-                            [(lock_r+4)*sin(fixed_angle)-3*cos(fixed_angle),(lock_r+4)*cos(fixed_angle)+3*sin(fixed_angle)],
-                            [(lock_r+4)*sin(fixed_angle)+3*cos(fixed_angle),(lock_r+4)*cos(fixed_angle)-3*sin(fixed_angle)],
-                            [22*sin(fixed_angle)+3*cos(fixed_angle),22*cos(fixed_angle)-3*sin(fixed_angle)]
-                        ]);
-                        translate([lock_r*sin(fixed_angle),lock_r*cos(fixed_angle)]) circle(d=4.2);
-                    }
+                            translate([lock_r*sin(a),lock_r*cos(a)]) circle(d=3.4);
+                        }
                     }
                 // Captive M4 nut pocket, open from the outside of each ear.
                 translate([side*(ear_outer_x+0.1),0,0]) rotate([0,-side*90,0]) cylinder(h=3.6,d=8.2,$fn=6);
@@ -124,6 +114,8 @@ module bracket(flexible=true) {
             difference() {
                 translate([side*cheek_x,0,(3.7+mount_pivot_z+38)/2]) cube([4,72,mount_pivot_z+34.3],center=true);
                 translate([side*cheek_x,0,mount_pivot_z]) rotate([0,90,0]) cylinder(h=6,d=4.5,center=true);
+                // Second M3 locking screw through the selected indexed hole.
+                translate([side*cheek_x,0,mount_pivot_z+lock_r]) rotate([0,90,0]) cylinder(h=6,d=3.4,center=true);
                 if (flexible)
                     // Clearance slot leaves the adjustable detent beam free to flex.
                     translate([side*cheek_x,-3.8,mount_pivot_z+detent_r]) cube([4.2,15.2,4.0],center=true);
@@ -135,10 +127,8 @@ module bracket(flexible=true) {
                 translate([side*(cheek_inner_x-0.2),0,mount_pivot_z+detent_r]) rotate([0,-side*90,0])
                     cylinder(h=4.2,d=3.6,center=false);
             } else {
-                // Rigid pins and the unique case tab lock the chosen fixed angle.
+                // A rigid locator seats at the detent; an M3 screw locks the second point.
                 translate([side*(cheek_inner_x-0.2),0,mount_pivot_z+detent_r]) rotate([0,-side*90,0])
-                    cylinder(h=4.2,d=3.9,center=false);
-                translate([side*(cheek_inner_x-0.2),0,mount_pivot_z+lock_r]) rotate([0,-side*90,0])
                     cylinder(h=4.2,d=3.9,center=false);
             }
         }
