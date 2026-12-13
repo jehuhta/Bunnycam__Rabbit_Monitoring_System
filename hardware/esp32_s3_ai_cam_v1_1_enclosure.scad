@@ -20,11 +20,18 @@ board_screw_d = 2.0;
 cover_thickness = 2.4;
 cover_lip = 1.4;
 cover_screw_d = 2.8;
-pivot_z = 30;               // clearance from wall through the full tilt range
+pivot_z = 30;               // adjustable mount offset for clearance through full tilt range
+fixed_pivot_z = 20;         // compact wall clearance for the fixed 20-degree mount
 detent_r = 24;
 sector_r = 29;
 lock_r = 34;
-wall_w = 76;
+ear_x = 30.5;
+ear_thickness = 7;
+ear_outer_x = ear_x + ear_thickness;
+hinge_clearance = 0.6;
+cheek_inner_x = ear_outer_x + hinge_clearance;
+cheek_x = cheek_inner_x + 2;
+wall_w = 96;
 wall_h = 94;
 
 module rounded_box(x,y,z,r=3) {
@@ -73,9 +80,11 @@ module rear() {
         cover_bosses();
         // Indexed hinge sectors: the bracket's spring pins click into these holes.
         for (side=[-1,1]) {
-            multmatrix([[0,0,side,side*28.5],[1,0,0,0],[0,1,0,0],[0,0,0,1]])
-            linear_extrude(height=4)
-                union() {
+            // Hinge ears sit outside the sealed case, so their pivot bores stay clear.
+            difference() {
+                multmatrix([[0,0,side,side*ear_x],[1,0,0,0],[0,1,0,0],[0,0,0,1]])
+                linear_extrude(height=ear_thickness)
+                    union() {
                     difference() {
                         polygon(points=concat([[0,0]], [for (a=[-15:2:55]) [sector_r*sin(a),sector_r*cos(a)]]));
                         circle(d=4.5);
@@ -92,12 +101,20 @@ module rear() {
                         ]);
                         translate([lock_r*sin(fixed_angle),lock_r*cos(fixed_angle)]) circle(d=4.2);
                     }
-                }
+                    }
+                // Captive M4 nut pocket, open from the outside of each ear.
+                translate([side*(ear_outer_x+0.1),0,0]) rotate([0,-side*90,0]) cylinder(h=3.6,d=8.2,$fn=6);
+            }
+            // Two solid bridges tie each external hinge ear back to the case sidewall.
+            for (a=[35,55])
+                translate([side*29.5,sector_r*sin(a),sector_r*cos(a)]) rotate([0,side*90,0])
+                    cylinder(h=2,d=8,center=false);
     }
 }
 }
 
 module bracket(flexible=true) {
+    mount_pivot_z = flexible ? pivot_z : fixed_pivot_z;
     union() {
         // Wall plate; screw holes only (the electronics case itself has no extra openings).
         difference() {
@@ -107,24 +124,24 @@ module bracket(flexible=true) {
         // Two side cheeks support the hinge and leave the case edges clear.
         for (side=[-1,1]) {
             difference() {
-                translate([side*36.5,0,(3.7+pivot_z+38)/2]) cube([4,72,pivot_z+34.3],center=true);
-                translate([side*36.5,0,pivot_z]) rotate([0,90,0]) cylinder(h=6,d=4.5,center=true);
+                translate([side*cheek_x,0,(3.7+mount_pivot_z+38)/2]) cube([4,72,mount_pivot_z+34.3],center=true);
+                translate([side*cheek_x,0,mount_pivot_z]) rotate([0,90,0]) cylinder(h=6,d=4.5,center=true);
                 if (flexible)
                     // Clearance slot leaves the adjustable detent beam free to flex.
-                    translate([side*36.5,-3.8,pivot_z+detent_r]) cube([4.2,15.2,4.0],center=true);
+                    translate([side*cheek_x,-3.8,mount_pivot_z+detent_r]) cube([4.2,15.2,4.0],center=true);
             }
             if (flexible) {
                 // Compliant cantilever and rounded pin form the snap detent.
-                translate([side*35.3,-3.5,pivot_z+detent_r]) cube([1.6,15,3.2],center=true);
-                translate([side*36.2,5.3,pivot_z+detent_r]) cube([3.2,3,4],center=true);
-                translate([side*34.5,0,pivot_z+detent_r]) rotate([0,-side*90,0])
-                    cylinder(h=3.2,d=3.6,center=false);
+                translate([side*(cheek_inner_x+0.8),-3.5,mount_pivot_z+detent_r]) cube([1.6,15,3.2],center=true);
+                translate([side*(cheek_inner_x+1.2),5.3,mount_pivot_z+detent_r]) cube([3.2,3,4],center=true);
+                translate([side*(cheek_inner_x-0.2),0,mount_pivot_z+detent_r]) rotate([0,-side*90,0])
+                    cylinder(h=4.2,d=3.6,center=false);
             } else {
                 // Rigid pins and the unique case tab lock the chosen fixed angle.
-                translate([side*34.5,0,pivot_z+detent_r]) rotate([0,-side*90,0])
-                    cylinder(h=3.2,d=3.9,center=false);
-                translate([side*34.5,0,pivot_z+lock_r]) rotate([0,-side*90,0])
-                    cylinder(h=3.2,d=3.9,center=false);
+                translate([side*(cheek_inner_x-0.2),0,mount_pivot_z+detent_r]) rotate([0,-side*90,0])
+                    cylinder(h=4.2,d=3.9,center=false);
+                translate([side*(cheek_inner_x-0.2),0,mount_pivot_z+lock_r]) rotate([0,-side*90,0])
+                    cylinder(h=4.2,d=3.9,center=false);
             }
         }
     }
@@ -169,7 +186,7 @@ else if (part == "preview") {
 }
 else if (part == "fixed_preview") {
     color("dimgray") bracket(false);
-    color("gray") translate([0,0,pivot_z]) rotate([fixed_angle,0,0]) rear();
-    color("silver") translate([0,0,pivot_z]) rotate([fixed_angle,0,0])
+    color("gray") translate([0,0,fixed_pivot_z]) rotate([fixed_angle,0,0]) rear();
+    color("silver") translate([0,0,fixed_pivot_z]) rotate([fixed_angle,0,0])
         translate([0,0,rear_thickness+body_height-cover_thickness]) cover();
 }
