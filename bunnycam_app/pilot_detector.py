@@ -61,14 +61,14 @@ def main():
                         result.boxes.cls.tolist(), result.boxes.conf.tolist(), result.boxes.xyxyn.tolist()
                     )
                 ]
+                height, width = result.orig_shape
                 request = Request(
                     f"http://127.0.0.1:8081/api/captures/{capture_id}/detections",
-                    data=json.dumps({"detections": detections}).encode(),
+                    data=json.dumps({"detections": detections, "frame_size": [width, height]}).encode(),
                     headers={"Content-Type": "application/json"}, method="PUT",
                 )
                 with urlopen(request, timeout=5):
                     pass
-                height, width = result.orig_shape
                 processed[device] = {
                     "capture_id": capture_id, "width": width, "height": height, "boxes": detections,
                 }

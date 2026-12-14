@@ -40,6 +40,11 @@
     .dataset-stat.aune { border-color:#f38ba8; } .dataset-stat.dippi { border-color:#89b4fa; }
     .stats-note { margin:0 0 .6rem; font-size:.86rem; }
     .capture { margin:0; overflow:hidden; } .capture img { width:100%; aspect-ratio:4/3; object-fit:contain; background:var(--preview); border-radius:8px; }
+    .queue-preview { position:relative; }
+    .queue-preview img { display:block; }
+    .queue-preview svg { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
+    .queue-preview text { paint-order:stroke; stroke:#181825; stroke-width:4px; stroke-linejoin:round; font-weight:700; }
+    .capture-grid[data-hide-model-boxes] .queue-preview svg { display:none; }
     .meta { font-size:.88rem; margin:.4rem 0; overflow-wrap:anywhere; }
     .badges { display:flex; align-items:center; gap:.4rem; margin:.4rem 0; }
     .pill { display:inline-flex; align-items:center; justify-content:center; min-height:1.55rem; border:1px solid var(--pill); border-radius:99px; padding:.12rem .5rem; font-size:.8rem; }
@@ -128,10 +133,29 @@
         <a href="/annotations?state=discard{% if device %}&amp;device={{ device|urlencode }}{% endif %}{% if time_query %}&amp;{{ time_query }}{% endif %}" {% if state == 'discard' %}aria-current="page"{% endif %}>Discard ({{ counts.discard }})</a>
       </nav>
       {% if captures %}
+      <label><input id="show-model-boxes" type="checkbox" checked> Show model boxes</label>
       <div class="capture-grid">
         {% for capture in captures %}
         <article class="capture">
-          <img src="/images/{{ capture.id }}" alt="Frame received {{ capture.received_at }}" loading="lazy">
+          <div class="queue-preview">
+            <img src="/images/{{ capture.id }}" alt="Frame received {{ capture.received_at }}" loading="lazy">
+            {% set overlay = model_overlays.get(capture.id) %}
+            {% if overlay and overlay.boxes %}
+            <svg viewBox="0 0 {{ overlay.width }} {{ overlay.height }}" aria-hidden="true">
+              {% for box in overlay.boxes %}
+              {% set x1, y1, x2, y2 = box.bounds %}
+              {% set color = '#f38ba8' if box.rabbit == 'aune' else '#89b4fa' %}
+              {% set font_size = [16, overlay.width / 18]|max %}
+              <rect x="{{ x1 * overlay.width }}" y="{{ y1 * overlay.height }}"
+                width="{{ (x2-x1) * overlay.width }}" height="{{ (y2-y1) * overlay.height }}"
+                fill="none" stroke="{{ color }}" stroke-width="2" vector-effect="non-scaling-stroke"/>
+              <text x="{{ [x1 * overlay.width + 3, overlay.width - font_size * 6]|min }}"
+                y="{{ [y1 * overlay.height + font_size, overlay.height - 2]|min }}"
+                font-size="{{ font_size }}" fill="{{ color }}">{{ box.rabbit|capitalize }} {{ (box.confidence * 100)|round|int }}%</text>
+              {% endfor %}
+            </svg>
+            {% endif %}
+          </div>
           <div class="meta">{{ capture_clock(capture.received_at) }}</div>
           <div class="meta">{{ settings.camera_labels.get(capture.device_id, capture.device_id) }} · {{ capture.image_type }}</div>
           <div class="badges" aria-label="Review and label counts">
@@ -152,6 +176,17 @@
   </main>
   <footer>YOLO exports are separate for each camera. This page refreshes periodically while new frames are collected.</footer>
   <script>
+    const modelToggle = document.querySelector('#show-model-boxes');
+    const captureGrid = document.querySelector('.capture-grid');
+    try { modelToggle.checked = localStorage.getItem('bunnycam-show-model-boxes') !== 'off'; } catch (_) {}
+    function updateModelBoxes() {
+      captureGrid.toggleAttribute('data-hide-model-boxes', !modelToggle.checked);
+    }
+    modelToggle.addEventListener('change', () => {
+      try { localStorage.setItem('bunnycam-show-model-boxes', modelToggle.checked ? 'on' : 'off'); } catch (_) {}
+      updateModelBoxes();
+    });
+    updateModelBoxes();
     const themeSelect=document.querySelector('#theme-select');
     themeSelect.value=document.documentElement.dataset.theme||'mauve';
     themeSelect.addEventListener('change',()=>{document.documentElement.dataset.theme=themeSelect.value;try{localStorage.setItem('bunnycam-theme',themeSelect.value)}catch(_){}});

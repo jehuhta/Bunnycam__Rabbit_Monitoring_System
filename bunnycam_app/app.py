@@ -234,6 +234,12 @@ def init_db() -> None:
             )"""
         )
         db.execute(
+            """CREATE TABLE IF NOT EXISTS model_overlays (
+                capture_id TEXT PRIMARY KEY REFERENCES captures(id) ON DELETE CASCADE,
+                overlay TEXT NOT NULL
+            )"""
+        )
+        db.execute(
             "CREATE INDEX IF NOT EXISTS idx_rabbit_sightings_latest "
             "ON rabbit_sightings(rabbit_id, detected_at DESC, capture_id DESC)"
         )
@@ -659,6 +665,14 @@ def annotation_queue(
         total_reviewed = dataset_stats["reviewed_keep"]
         for key in ("aune_images", "dippi_images", "empty_images"):
             dataset_stats[f"{key}_percent"] = round(dataset_stats[key] * 100 / total_reviewed, 1) if total_reviewed else 0
+        overlays = {}
+        for offset in range(0, len(captures), 500):
+            ids = [row["id"] for row in captures[offset:offset + 500]]
+            placeholders = ",".join("?" for _ in ids)
+            for row in db.execute(
+                f"SELECT capture_id, overlay FROM model_overlays WHERE capture_id IN ({placeholders})", ids
+            ):
+                overlays[row["capture_id"]] = json.loads(row["overlay"])
     captures = [
         {
             **dict(row),
@@ -683,6 +697,7 @@ def annotation_queue(
             "cameras": cameras,
             "annotated_counts": annotated_counts,
             "dataset_stats": dataset_stats,
+            "model_overlays": overlays,
             "time_filters": time_filters,
             "capture_clock": lambda value: local_capture_minute(value, zone).replace("T", " "),
             "time_query": urlencode(time_filters),
@@ -713,6 +728,9 @@ def annotate_page(
     with closing(connect_db()) as db:
         db.create_function("capture_local_minute", 1, lambda value: local_capture_minute(value, zone), deterministic=True)
         image_ids = [row["id"] for row in db.execute(sql, params).fetchall()]
+        overlay = db.execute(
+            "SELECT overlay FROM model_overlays WHERE capture_id = ?", (capture_id,)
+        ).fetchone()
     try:
         current_index = image_ids.index(capture_id)
     except ValueError:
@@ -740,6 +758,7 @@ def annotate_page(
             "next_url": next_url,
             "advance_url": advance_url,
             "saved_annotations": annotation_data(capture_id),
+            "model_overlay": json.loads(overlay["overlay"]) if overlay else None,
             "image_number": current_index + 1,
             "image_total": len(image_ids),
             "queue_url": queue_url,
@@ -1200,6 +1219,13 @@ async def save_detections(capture_id: str, request: Request):
     detections = payload.get("detections") if isinstance(payload, dict) else None
     if not isinstance(detections, list) or len(detections) > 20:
         raise HTTPException(status_code=422, detail="detections must be a list with at most 20 entries")
+    frame_size = payload.get("frame_size")
+    if frame_size is not None and (
+        not isinstance(frame_size, list) or len(frame_size) != 2 or
+        any(type(size) is not int or not 1 <= size <= 10000 for size in frame_size)
+    ):
+        raise HTTPException(422, "frame_size must contain the image width and height")
+    overlay_boxes = []
     best: dict[str, float] = {}
     for detection in detections:
         if not isinstance(detection, dict):
@@ -1215,6 +1241,15 @@ async def save_detections(capture_id: str, request: Request):
             raise HTTPException(status_code=422, detail="confidence must be from 0 to 1")
         rabbit_id = rabbit_id.casefold()
         best[rabbit_id] = max(confidence, best.get(rabbit_id, 0.0))
+        bounds = detection.get("bounds")
+        if frame_size is not None:
+            if (
+                not isinstance(bounds, list) or len(bounds) != 4 or
+                any(type(value) not in (int, float) or not 0 <= value <= 1 for value in bounds) or
+                bounds[0] >= bounds[2] or bounds[1] >= bounds[3]
+            ):
+                raise HTTPException(422, "Expected normalized box bounds")
+            overlay_boxes.append({"rabbit": rabbit_id, "confidence": confidence, "bounds": bounds})
 
     with closing(connect_db()) as db:
         db.execute("BEGIN IMMEDIATE")
@@ -1223,6 +1258,14 @@ async def save_detections(capture_id: str, request: Request):
             "INSERT INTO rabbit_sightings (capture_id, rabbit_id, detected_at, confidence) VALUES (?, ?, ?, ?)",
             [(capture_id, rabbit_id, capture["received_at"], confidence) for rabbit_id, confidence in best.items()],
         )
+        if frame_size is not None:
+            db.execute(
+                "INSERT INTO model_overlays (capture_id, overlay) VALUES (?, ?) "
+                "ON CONFLICT(capture_id) DO UPDATE SET overlay = excluded.overlay",
+                (capture_id, json.dumps({
+                    "width": frame_size[0], "height": frame_size[1], "boxes": overlay_boxes,
+                })),
+            )
         db.commit()
     return {"ok": True, "capture_id": capture_id, "detected": sorted(best)}
 
