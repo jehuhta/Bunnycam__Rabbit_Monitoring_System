@@ -30,6 +30,7 @@
     .filter-fields { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%, 9rem),1fr)); gap:.55rem; }
     .filter-group label { display:grid; gap:.3rem; margin:0; font-size:.88rem; }
     .filter-group input,.filter-group select { width:100%; min-width:0; font:inherit; border:1px solid var(--border); border-radius:8px; padding:.45rem .55rem; color:var(--text); background:var(--input); }
+    .camera-picker { display:flex; flex-wrap:wrap; align-items:center; gap:.45rem; margin:0; }
     .filter-footer { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.65rem; margin-top:.85rem; }
     .capture-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(240px,1fr)); gap:1rem; }
     .dataset-stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:.65rem; margin:.9rem 0; }
@@ -75,20 +76,20 @@
               <span class="meta">{{ camera.label }} export: annotate 2+ frames</span>
             {% endif %}
           {% endfor %}
-        </div>
-      </div>
-      <form class="camera-filter" method="get" action="/annotations">
-        <input type="hidden" name="state" value="{{ state }}">
-        <div class="filter-groups">
-          <fieldset class="filter-group">
-            <legend>Camera</legend>
-            <select aria-label="Camera" name="device">
+          <label class="camera-picker">
+            <span>Camera</span>
+            <select name="device" form="annotation-filters">
             <option value="" {% if not device %}selected{% endif %}>All cameras</option>
             {% for camera in cameras %}
             <option value="{{ camera.device_id }}" {% if device == camera.device_id %}selected{% endif %}>{{ camera.label }}</option>
             {% endfor %}
             </select>
-          </fieldset>
+          </label>
+        </div>
+      </div>
+      <form id="annotation-filters" class="camera-filter" method="get" action="/annotations">
+        <input type="hidden" name="state" value="{{ state }}">
+        <div class="filter-groups">
           <fieldset class="filter-group">
             <legend>Date and time range</legend>
             <div class="filter-fields">
