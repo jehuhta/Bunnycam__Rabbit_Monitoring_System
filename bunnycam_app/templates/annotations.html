@@ -50,6 +50,8 @@
 {% include 'confidence-banners.css' %}
     .model-confidence { display:none; gap:.4rem; flex-wrap:wrap; }
     .capture-grid[data-show-confidence] .model-confidence { display:flex; }
+    .confidence-summary { display:none; }
+    .model-options:has(#show-model-confidence:checked) .confidence-summary { display:inline; }
     .model-options { display:flex; flex-wrap:wrap; gap:.9rem; margin:.6rem 0; }
     .queue-preview { position:relative; }
     .queue-preview img { display:block; }
@@ -167,6 +169,14 @@
       <div class="model-options">
         <label><input id="show-model-boxes" type="checkbox" checked> Show model boxes</label>
         <label><input id="show-model-confidence" type="checkbox"> Show model confidence</label>
+        {% set thresholds = model_overlays.values()|selectattr('sighting_threshold', 'defined')|map(attribute='sighting_threshold')|unique|sort %}
+        <span id="queue-confidence-threshold" class="confidence-summary">
+          {% if thresholds %}
+          <span class="confidence-badge">Threshold
+            <strong>{% for threshold in thresholds %}{{ '%g'|format((threshold * 100)|round(1)) }}%{% if not loop.last %}, {% endif %}{% endfor %}</strong>
+          </span>
+          {% endif %}
+        </span>
       </div>
       <div class="capture-grid">
         {% for capture in captures %}
@@ -200,7 +210,6 @@
               {%- else %}&lt;{{ '%g'|format((overlay.score_floor * 100)|round(1)) }}%{% endif %}</strong>
             </span>
             {% endfor %}
-            <span class="confidence-badge">Threshold <strong>{{ '%g'|format((overlay.sighting_threshold * 100)|round(1)) }}%</strong></span>
           </div>
           {% endif %}
           <div class="badges" aria-label="Review and label counts">
@@ -274,6 +283,9 @@
         if (!updatedBalance) throw new Error('Queue response could not be read');
         document.querySelector('[aria-label="Dataset balance"]').replaceWith(updatedBalance);
         document.querySelector('.subnav').replaceWith(updated.querySelector('.subnav'));
+        document.querySelector('#queue-confidence-threshold').replaceChildren(
+          ...(updated.querySelector('#queue-confidence-threshold')?.childNodes || [])
+        );
 
         const selector = `[data-capture-id="${CSS.escape(card.dataset.captureId)}"]`;
         const updatedCard = updated.querySelector(selector);

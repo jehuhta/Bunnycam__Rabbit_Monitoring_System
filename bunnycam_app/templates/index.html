@@ -66,6 +66,7 @@
     .camera-card { overflow:hidden; }
     .camera-title { display:flex; align-items:center; justify-content:space-between; gap:.6rem; }
 {% include 'confidence-banners.css' %}
+    .camera-confidence-options { display:flex; flex-wrap:wrap; align-items:center; gap:.6rem; }
     .camera-confidence { display:none; gap:.4rem; flex-wrap:wrap; }
     .dashboard[data-show-confidence] .camera-confidence { display:flex; }
     .confidence-pending {
@@ -141,7 +142,10 @@
   </header>
 
   <main>
-    <label><input id="show-camera-confidence" type="checkbox"> Show model confidence</label>
+    <div class="camera-confidence-options">
+      <label><input id="show-camera-confidence" type="checkbox"> Show model confidence</label>
+      <span id="camera-confidence-threshold" hidden><span class="confidence-badge">Threshold <strong></strong></span></span>
+    </div>
     <section class="dashboard" aria-label="Camera status">
       {% for camera in cameras %}
       <article class="panel camera-card" data-camera="{{ camera.device_id }}">
@@ -333,9 +337,14 @@
     };
     const confidenceToggle = document.querySelector('#show-camera-confidence');
     const cameraDashboard = document.querySelector('.dashboard');
+    const confidenceThreshold = document.querySelector('#camera-confidence-threshold');
+    const formatConfidence = value => `${(value * 100).toFixed(1).replace(/\.0$/, '')}%`;
+    let thresholdValues = [];
     try { confidenceToggle.checked = localStorage.getItem('bunnycam-show-camera-confidence') === 'on'; } catch (_) {}
     function showCameraConfidence() {
       cameraDashboard.toggleAttribute('data-show-confidence', confidenceToggle.checked);
+      confidenceThreshold.hidden = !confidenceToggle.checked || !thresholdValues.length;
+      confidenceThreshold.querySelector('strong').textContent = thresholdValues.map(formatConfidence).join(', ');
     }
     confidenceToggle.addEventListener('change', () => {
       try { localStorage.setItem('bunnycam-show-camera-confidence', confidenceToggle.checked ? 'on' : 'off'); } catch (_) {}
@@ -354,14 +363,12 @@
         }
         return;
       }
-      const percent = value => `${(value * 100).toFixed(1).replace(/\.0$/, '')}%`;
       const score = rabbit => frame.scores[rabbit] == null
-        ? `<${percent(frame.score_floor)}`
-        : percent(frame.scores[rabbit]);
+        ? `<${formatConfidence(frame.score_floor)}`
+        : formatConfidence(frame.scores[rabbit]);
       const badges = [
         ['dippi', 'Dippi', score('dippi')],
         ['aune', 'Aune', score('aune')],
-        ['threshold', 'Threshold', percent(frame.sighting_threshold)],
       ].map(([kind, name, value]) => {
         const badge = document.createElement('span');
         badge.className = `confidence-badge ${kind}`;
@@ -409,6 +416,11 @@
         if (!response.ok) return;
         const data = await response.json();
         const pilotActive = data.rabbit_detection === 'pilot';
+        thresholdValues = pilotActive
+          ? [...new Set(Object.values(data.pilot_frames || {}).map(frame => frame.sighting_threshold)
+            .filter(Number.isFinite))].sort((a, b) => a - b)
+          : [];
+        showCameraConfidence();
         const detector = document.querySelector('#detector-state');
         detector.textContent = pilotActive ? 'Prototype detector active' : 'Detector inactive';
         detector.className = pilotActive ? 'status online' : 'status unknown';
