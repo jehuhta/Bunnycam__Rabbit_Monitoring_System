@@ -15,10 +15,11 @@ import zipfile
 from contextlib import asynccontextmanager, closing, suppress
 from datetime import datetime, time, timedelta, timezone
 from pathlib import Path
+from typing import Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError, available_timezones
 from urllib.parse import urlencode
 
-from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi import Body, FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 from PIL import Image, UnidentifiedImageError
@@ -121,22 +122,23 @@ def prune_expired_captures() -> int:
             (retention["enabled"], (now - timedelta(days=retention["days"])).isoformat(timespec="seconds"),
              retention.get("discard_enabled", False), (now - timedelta(hours=8)).isoformat(timespec="seconds")),
         ).fetchall()
-        if not expired:
-            return 0
-        removed_ids = []
-        for row in expired:
-            filename = row["filename"]
-            if Path(filename).name != filename:
-                continue
-            try:
-                (IMAGE_DIR / filename).unlink(missing_ok=True)
-            except OSError:
-                continue
-            removed_ids.append((row["id"],))
-        if not removed_ids:
-            return 0
-        db.executemany("DELETE FROM captures WHERE id = ?", removed_ids)
+        removed = delete_capture_files(db, expired)
         db.commit()
+    return removed
+
+
+def delete_capture_files(db: sqlite3.Connection, captures: list[sqlite3.Row]) -> int:
+    removed_ids = []
+    for row in captures:
+        filename = row["filename"]
+        if Path(filename).name != filename:
+            continue
+        try:
+            (IMAGE_DIR / filename).unlink(missing_ok=True)
+        except OSError:
+            continue
+        removed_ids.append((row["id"],))
+    db.executemany("DELETE FROM captures WHERE id = ?", removed_ids)
     return len(removed_ids)
 
 
@@ -819,7 +821,6 @@ def annotation_data(capture_id: str):
 
 @app.put("/api/captures/{capture_id}/annotations")
 async def save_annotations(capture_id: str, request: Request):
-    capture_row(capture_id)
     try:
         payload = await request.json()
     except (json.JSONDecodeError, UnicodeDecodeError):
@@ -850,6 +851,9 @@ async def save_annotations(capture_id: str, request: Request):
     now = datetime.now(timezone.utc).isoformat(timespec="seconds")
     with closing(connect_db()) as db:
         db.execute("BEGIN IMMEDIATE")
+        capture = db.execute("SELECT 1 FROM captures WHERE id = ?", (capture_id,)).fetchone()
+        if capture is None:
+            raise HTTPException(404, "Image not found")
         db.execute("DELETE FROM annotations WHERE capture_id = ?", (capture_id,))
         db.executemany(
             "INSERT INTO annotations (capture_id, class_id, x_center, y_center, box_width, box_height) "
@@ -1012,6 +1016,23 @@ async def select_active_model(request: Request):
         )
         db.commit()
     return {"ok": True, "active_model": filename, "inference": "not_connected"}
+
+
+@app.post("/api/captures/cleanup")
+def cleanup_captures(scope: Literal["unannotated-or-discarded", "all"], confirmed: bool = Body(embed=True)):
+    if not confirmed:
+        raise HTTPException(400, "Confirm the deletion before continuing")
+    with closing(connect_db()) as db:
+        db.execute("BEGIN IMMEDIATE")
+        query = "SELECT c.id, c.filename FROM captures c"
+        if scope == "unannotated-or-discarded":
+            query += """ WHERE c.review_state = 'discard' OR NOT EXISTS (
+                SELECT 1 FROM annotation_sets a WHERE a.capture_id = c.id
+            )"""
+        captures = db.execute(query).fetchall()
+        removed = delete_capture_files(db, captures)
+        db.commit()
+    return {"removed": removed, "failed": len(captures) - removed}
 
 
 @app.post("/api/settings")
@@ -1245,7 +1266,6 @@ def sighting_visits():
 
 @app.put("/api/captures/{capture_id}/detections")
 async def save_detections(capture_id: str, request: Request):
-    capture = capture_row(capture_id)
     try:
         payload = await request.json()
     except (json.JSONDecodeError, UnicodeDecodeError):
@@ -1303,6 +1323,9 @@ async def save_detections(capture_id: str, request: Request):
 
     with closing(connect_db()) as db:
         db.execute("BEGIN IMMEDIATE")
+        capture = db.execute("SELECT received_at FROM captures WHERE id = ?", (capture_id,)).fetchone()
+        if capture is None:
+            raise HTTPException(404, "Image not found")
         db.execute("DELETE FROM rabbit_sightings WHERE capture_id = ?", (capture_id,))
         db.executemany(
             "INSERT INTO rabbit_sightings (capture_id, rabbit_id, detected_at, confidence) VALUES (?, ?, ?, ?)",
