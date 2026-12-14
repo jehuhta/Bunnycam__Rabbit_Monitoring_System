@@ -71,7 +71,7 @@
   <script>
     const captureId = {{ capture.id|tojson }};
     const advanceUrl = {{ advance_url|tojson }};
-    const advanceFrame = /^\/annotate\/([^?]+)/.exec(advanceUrl);
+    const preloadIds = {{ preload_ids|tojson }};
     const image = document.querySelector('#frame');
     const canvas = document.querySelector('#overlay');
     const keyboardCapture = document.querySelector('#keyboard-capture');
@@ -301,14 +301,31 @@
     image.addEventListener('load', resizeCanvas);
     window.addEventListener('resize', draw);
     restoreScrollPosition();
-    function preloadNextImage() {
-      if (!advanceFrame) return;
-      const nextImage = new Image();
-      nextImage.fetchPriority = 'low';
-      nextImage.src = `/images/${advanceFrame[1]}`;
+    // Fill the browser cache in queue order after the foreground image loads.
+    function preloadUpcomingFrames() {
+      if (navigator.connection?.saveData) return;
+      const controller = new AbortController();
+      window.addEventListener('pagehide', () => controller.abort(), {once: true});
+      let index = 0;
+      async function preload() {
+        while (!controller.signal.aborted && index < preloadIds.length) {
+          const id = preloadIds[index++];
+          try {
+            const response = await fetch(`/images/${encodeURIComponent(id)}`, {
+              priority: 'low',
+              signal: controller.signal,
+            });
+            if (response.ok) await response.arrayBuffer();
+          } catch (_) {
+            // Foreground navigation can still request the image normally.
+          }
+        }
+      }
+      void preload();
+      void preload();
     }
-    if (image.complete) preloadNextImage();
-    else image.addEventListener('load', preloadNextImage, {once:true});
+    if (image.complete) preloadUpcomingFrames();
+    else image.addEventListener('load', preloadUpcomingFrames, {once: true});
     {
       const data = {{ saved_annotations|tojson }};
       boxes = (data.boxes || []).map(box => ({class_id:box.class_id,x_center:box.x_center,y_center:box.y_center,width:box.box_width,height:box.box_height}));

@@ -772,6 +772,9 @@ def annotate_page(
         current_index = len(image_ids) - 1
     previous_id = image_ids[current_index - 1] if current_index > 0 else None
     next_id = image_ids[current_index + 1] if current_index + 1 < len(image_ids) else None
+    preload_ids = image_ids[current_index + 1:current_index + 33]
+    if not preload_ids and previous_id:
+        preload_ids = [previous_id]
     query = {"state": state, **time_filters}
     if device:
         query["device"] = device
@@ -791,6 +794,7 @@ def annotate_page(
             "previous_url": previous_url,
             "next_url": next_url,
             "advance_url": advance_url,
+            "preload_ids": preload_ids,
             "saved_annotations": annotation_data(capture_id),
             "model_overlay": json.loads(overlay["overlay"]) if overlay else None,
             "image_number": current_index + 1,
@@ -1388,7 +1392,7 @@ async def upload(request: Request, type: str = "unknown", device: str = "unknown
 def image(capture_id: str):
     return FileResponse(
         image_path_for(capture_id), media_type="image/jpeg",
-        headers={"Cache-Control": "private, max-age=60"},
+        headers={"Cache-Control": "private, max-age=300"},
     )
 
 
