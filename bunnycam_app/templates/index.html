@@ -65,8 +65,11 @@
     .chart-note { min-height:1.4rem; }
     .camera-card { overflow:hidden; }
     .camera-title { display:flex; align-items:center; justify-content:space-between; gap:.6rem; }
-    .camera-card img { width:100%; aspect-ratio:4/3; object-fit:contain; background:var(--preview); border-radius:8px; margin:.55rem 0; }
-    .camera-card .placeholder { display:grid; place-items:center; aspect-ratio:4/3; background:var(--soft2); border-radius:8px; color:var(--muted); margin:.55rem 0; }
+    .camera-preview { position:relative; margin:.55rem 0; }
+    .camera-preview img { display:block; width:100%; aspect-ratio:4/3; object-fit:contain; background:var(--preview); border-radius:8px; }
+    .camera-preview .placeholder { display:grid; place-items:center; aspect-ratio:4/3; background:var(--soft2); border-radius:8px; color:var(--muted); }
+    .camera-preview svg { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
+    .camera-preview svg text { paint-order:stroke; stroke:#181825; stroke-width:3px; stroke-linejoin:round; font-weight:700; }
     .status { display:inline-flex; align-items:center; gap:.4rem; border-radius:999px; padding:.2rem .65rem; font-size:.82rem; font-weight:650; background:var(--soft2); }
     .status::before { content:""; width:.55rem; height:.55rem; border-radius:50%; background:var(--dot); }
     .status.online { color:var(--success); background:var(--success-bg); }.status.online::before { background:var(--bar-fill); }
@@ -129,11 +132,14 @@
       {% for camera in cameras %}
       <article class="panel camera-card" data-camera="{{ camera.device_id }}">
         <div class="camera-title"><h2>{{ camera.label }}</h2><span class="status {{ camera.state }}" data-camera-state>{{ camera.state|capitalize }}</span></div>
-        {% if camera.latest_id %}
-          <img data-camera-image data-capture-id="{{ camera.latest_id }}" src="/images/{{ camera.latest_id }}" alt="Latest frame from {{ camera.label }}">
-        {% else %}
-          <div class="placeholder" data-camera-placeholder>Waiting for the first camera frame</div>
-        {% endif %}
+        <div class="camera-preview">
+          {% if camera.latest_id %}
+            <img data-camera-image data-capture-id="{{ camera.latest_id }}" src="/images/{{ camera.latest_id }}" alt="Latest frame from {{ camera.label }}">
+          {% else %}
+            <div class="placeholder" data-camera-placeholder>Waiting for the first camera frame</div>
+          {% endif %}
+          <svg data-camera-overlay aria-hidden="true"></svg>
+        </div>
         <p class="meta">Camera {{ camera.device_id }} · Latest upload <span data-camera-age>{{ format_age(camera.age_seconds) }}</span></p>
       </article>
       {% endfor %}
@@ -310,6 +316,36 @@
       while (value >= 1024 && i < units.length - 1) { value /= 1024; i++; }
       return `${value.toFixed(i === 0 ? 0 : 1)} ${units[i]}`;
     };
+    function renderPilotOverlay(overlay, frame) {
+      overlay.replaceChildren();
+      if (!frame?.boxes.length) return;
+      const {width, height} = frame;
+      overlay.setAttribute('viewBox', `0 0 ${width} ${height}`);
+      const ns = 'http://www.w3.org/2000/svg';
+      const fontSize = Math.max(12, width / 30);
+      for (const {rabbit, confidence, bounds} of frame.boxes) {
+        const color = rabbit === 'aune' ? '#f38ba8' : '#89b4fa';
+        const [left, top, right, bottom] = bounds;
+        const box = document.createElementNS(ns, 'rect');
+        box.setAttribute('x', left * width);
+        box.setAttribute('y', top * height);
+        box.setAttribute('width', (right - left) * width);
+        box.setAttribute('height', (bottom - top) * height);
+        box.setAttribute('fill', 'none');
+        box.setAttribute('stroke', color);
+        box.setAttribute('stroke-width', '2');
+        box.setAttribute('vector-effect', 'non-scaling-stroke');
+
+        const label = document.createElementNS(ns, 'text');
+        label.setAttribute('x', Math.min(left * width + 4, width - fontSize * 6));
+        label.setAttribute('y', Math.min(height - 2, top * height + fontSize + 2));
+        label.setAttribute('font-size', fontSize);
+        label.setAttribute('fill', color);
+        label.textContent = `${rabbit === 'aune' ? 'Aune' : 'Dippi'} ${Math.round(confidence * 100)}%`;
+        overlay.append(box, label);
+      }
+    }
+
     async function refreshStatus() {
       try {
         const response = await fetch('/api/status', {cache:'no-store'});
@@ -326,6 +362,7 @@
           badge.textContent = camera.state[0].toUpperCase() + camera.state.slice(1);
           badge.className = `status ${camera.state}`;
           card.querySelector('[data-camera-age]').textContent = formatAge(camera.age_seconds);
+          const overlay = card.querySelector('[data-camera-overlay]');
           let image = card.querySelector('[data-camera-image]');
           if (camera.latest_id) {
             if (!image) {
@@ -334,13 +371,18 @@
               image.alt = `Latest frame from ${camera.label}`;
               const placeholder = card.querySelector('[data-camera-placeholder]');
               if (placeholder) placeholder.replaceWith(image);
-              else card.insertBefore(image, card.querySelector('[data-camera-age]').closest('p'));
+              else overlay.before(image);
             }
             if (image.dataset.captureId !== camera.latest_id) {
               image.dataset.captureId = camera.latest_id;
               image.src = `/images/${encodeURIComponent(camera.latest_id)}`;
             }
           }
+          const frame = data.pilot_frames?.[camera.device_id];
+          const render = () => renderPilotOverlay(overlay,
+            pilotActive && image?.complete && image.naturalWidth && frame?.capture_id === image.dataset.captureId ? frame : null);
+          if (image) image.onload = render;
+          render();
         });
         (data.rabbits || []).forEach(rabbit => {
           const card = document.querySelector(`[data-rabbit="${CSS.escape(rabbit.rabbit_id)}"]`);

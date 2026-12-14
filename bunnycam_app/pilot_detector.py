@@ -47,7 +47,7 @@ def main():
     while True:
         active, frames = latest_frames()
         for device, (capture_id, filename) in frames:
-            if processed.get(device) == capture_id:
+            if processed.get(device, {}).get("capture_id") == capture_id:
                 continue
             try:
                 started = time.monotonic()
@@ -56,8 +56,10 @@ def main():
                     conf=0.35, max_det=20, verbose=False,
                 )[0]
                 detections = [
-                    {"rabbit": result.names[int(label)].casefold(), "confidence": confidence}
-                    for label, confidence in zip(result.boxes.cls.tolist(), result.boxes.conf.tolist())
+                    {"rabbit": result.names[int(label)].casefold(), "confidence": confidence, "bounds": bounds}
+                    for label, confidence, bounds in zip(
+                        result.boxes.cls.tolist(), result.boxes.conf.tolist(), result.boxes.xyxyn.tolist()
+                    )
                 ]
                 request = Request(
                     f"http://127.0.0.1:8081/api/captures/{capture_id}/detections",
@@ -66,12 +68,15 @@ def main():
                 )
                 with urlopen(request, timeout=5):
                     pass
-                processed[device] = capture_id
+                height, width = result.orig_shape
+                processed[device] = {
+                    "capture_id": capture_id, "width": width, "height": height, "boxes": detections,
+                }
                 logging.info("%s %s %.2fs %s", device, capture_id, time.monotonic() - started, detections)
             except Exception:
                 logging.exception("Could not analyze %s on %s", capture_id, device)
         temp = HEARTBEAT.with_suffix(".tmp")
-        temp.write_text(json.dumps({"active": active, "updated": time.time()}))
+        temp.write_text(json.dumps({"active": active, "updated": time.time(), "frames": processed if active else {}}))
         temp.replace(HEARTBEAT)
         time.sleep(5)
 
