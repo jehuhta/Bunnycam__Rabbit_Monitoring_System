@@ -69,6 +69,8 @@
     .button-link { display:inline-block; padding:.45rem .65rem; border-radius:8px; white-space:nowrap; }
     .actions { justify-content:flex-start; margin-top:.6rem; } .actions form { margin:0; }
     .actions button,.actions .button-link { background:var(--accent); color:var(--accent-text); border:0; }
+    .discard-icon { display:inline-grid; place-items:center; min-width:2.5rem; min-height:2.5rem; }
+    .discard-icon svg { width:1.1rem; height:1.1rem; }
     .empty { text-align:center; padding:3rem 1rem; color:var(--muted); }
     footer { margin:1.5rem 0; font-size:.85rem; }
     @media(max-width:520px) { body { padding:.75rem; } .panel { padding:.75rem; } }
@@ -204,7 +206,12 @@
           <div class="actions">
             <a class="button-link secondary" href="/annotate/{{ capture.id }}?state={{ state }}{% if device %}&amp;device={{ device|urlencode }}{% endif %}{% if time_query %}&amp;{{ time_query }}{% endif %}">{% if capture.annotated %}Edit labels{% else %}Annotate{% endif %}</a>
             <form data-frame-review method="post" action="/images/captures/{{ capture.id }}/review?state=keep&amp;return_state={{ state }}{% if device %}&amp;device={{ device|urlencode }}{% endif %}{% if time_query %}&amp;{{ time_query }}{% endif %}"><button type="submit">Keep</button></form>
-            <form data-frame-review method="post" action="/images/captures/{{ capture.id }}/review?state=discard&amp;return_state={{ state }}{% if device %}&amp;device={{ device|urlencode }}{% endif %}{% if time_query %}&amp;{{ time_query }}{% endif %}"><button class="secondary" type="submit">Discard</button></form>
+            <form data-frame-review method="post" action="/images/captures/{{ capture.id }}/review?state=discard&amp;return_state={{ state }}{% if device %}&amp;device={{ device|urlencode }}{% endif %}{% if time_query %}&amp;{{ time_query }}{% endif %}"><button class="secondary discard-icon" type="submit" aria-label="Discard" title="Discard">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                  stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M3 6h18M9 6V3h6v3m4 0-1 14H6L5 6m5 4v6m4-6v6"/>
+                </svg>
+              </button></form>
           </div>
           <span class="meta" data-review-message role="status"></span>
         </article>
