@@ -100,9 +100,9 @@
         <div class="actions queue-actions">
           {% for camera in cameras %}
             {% if annotated_counts.get(camera.device_id, 0) >= 2 %}
-              <a class="button-link" href="/datasets/export?device={{ camera.device_id }}">Export {{ camera.label }} dataset</a>
+              <a class="button-link" href="/datasets/train?device={{ camera.device_id|urlencode }}">Train a model · {{ camera.label }}</a>
             {% else %}
-              <span class="meta">{{ camera.label }} export: annotate 2+ frames</span>
+              <span class="meta">{{ camera.label }}: annotate 2+ frames to train</span>
             {% endif %}
           {% endfor %}
           <label class="camera-picker">

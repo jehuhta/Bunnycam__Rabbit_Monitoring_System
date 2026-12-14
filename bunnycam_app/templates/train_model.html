@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en" data-theme="mauve">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Train a model · Bunnycam</title>
+  <script>
+    try {
+      const theme = localStorage.getItem('bunnycam-theme');
+      if (['mauve', 'light', 'dark'].includes(theme)) document.documentElement.dataset.theme = theme;
+    } catch (_) {}
+  </script>
+  <style>
+    :root {
+      color-scheme:dark; --page:#1e1e2e; --panel:#181825; --border:#45475a;
+      --text:#cdd6f4; --muted:#a6adc8; --accent:#cba6f7; --accent-text:#1e1e2e;
+    }
+    :root[data-theme="dark"] {
+      --page:#17191f; --panel:#22252d; --border:#353944;
+      --text:#e5e7ee; --muted:#a2a8b5; --accent:#a7deb5; --accent-text:#17191f;
+    }
+    :root[data-theme="light"] {
+      color-scheme:light; --page:#f3f5f2; --panel:#fff; --border:#dfe5dc;
+      --text:#202820; --muted:#657066; --accent:#28663f; --accent-text:#fff;
+    }
+    * { box-sizing:border-box; }
+    body { max-width:860px; padding:1.25rem; margin:auto; font:15px/1.5 system-ui,sans-serif; background:var(--page); color:var(--text); }
+    a { color:var(--accent); }
+    h1 { margin:.6rem 0 0; }
+    p { margin:.35rem 0 .75rem; color:var(--muted); }
+    .panel { margin:1rem 0; padding:1.1rem; border:1px solid var(--border); background:var(--panel); border-radius:14px; }
+    .fields { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%, 12rem),1fr)); gap:.8rem; }
+    label { display:grid; gap:.3rem; }
+    input, select { font:inherit; width:100%; min-width:0; color:var(--text); background:var(--page); border:1px solid var(--border); border-radius:7px; padding:.45rem .6rem; }
+    details { margin:1rem 0; padding-top:.8rem; border-top:1px solid var(--border); }
+    summary { cursor:pointer; font-weight:650; }
+    details .fields { margin-top:.75rem; }
+    .actions { display:flex; flex-wrap:wrap; align-items:center; gap:1rem; margin-top:1rem; }
+    button { font:inherit; padding:.55rem .85rem; border:0; border-radius:8px; background:var(--accent); color:var(--accent-text); cursor:pointer; }
+  </style>
+</head>
+<body>
+  <header>
+    <a href="/annotations">← Annotations</a>
+    <h1>Train a model · {{ camera_label }}</h1>
+    <p>Download a training kit for this box and run it on your Linux desktop.</p>
+  </header>
+  <main>
+    <form class="panel" action="/datasets/export" method="get">
+      <input type="hidden" name="device" value="{{ device }}">
+      <input type="hidden" name="kit" value="true">
+      <div class="fields">
+        <label>Starter model
+          <select name="model">
+            {% for value, label in models.items() %}
+            <option value="{{ value }}"{% if value == defaults.model %} selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <label>Training device
+          <select name="device_preference">
+            {% for value, label in devices.items() %}
+            <option value="{{ value }}"{% if value == defaults.device %} selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+          </select>
+        </label>
+      </div>
+      <details>
+        <summary>Advanced training settings</summary>
+        <div class="fields">
+          {% for name, field in numbers.items() %}
+          <label>{{ field.label }}
+            <input name="{{ name }}" type="number" min="{{ field.minimum }}" max="{{ field.maximum }}"
+              step="{{ field.step }}" value="{{ field.default }}" required>
+          </label>
+          {% endfor %}
+          <label>Optimizer
+            <select name="optimizer">
+              {% for value in optimizers %}
+              <option value="{{ value }}"{% if value == defaults.optimizer %} selected{% endif %}>{{ value }}</option>
+              {% endfor %}
+            </select>
+          </label>
+        </div>
+        <p>Automatic optimizer selection may override the learning rate and momentum settings.</p>
+      </details>
+      <div class="actions">
+        <button type="submit">Download training kit</button>
+        <a href="/datasets/export?device={{ device|urlencode }}">Download dataset and notebook</a>
+      </div>
+    </form>
+    <p>Unzip the kit, then run <code>bash train.sh</code> from the extracted folder. It asks before installing dependencies and saves the candidate under <code>model/</code>.</p>
+  </main>
+</body>
+</html>

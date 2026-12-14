@@ -5,7 +5,7 @@ Sighting chart / visit tracking
 -------------------------------
 - The dashboard currently groups detected frames for the same rabbit into a visit while gaps are 90 seconds or less.
 - Visit duration is the observed span between the first and last detected frame; a one-frame visit has a duration of zero seconds.
-- This is a temporary estimate. When the detector pipeline is integrated, replace it with per-rabbit, per-camera confidence decay using elapsed time, separate enter/exit thresholds (hysteresis), and only successfully analyzed frames as negative evidence.
+- This is a temporary estimate. Once the pilot has enough labeled visits to tune against, replace it with per-rabbit, per-camera confidence decay using elapsed time, separate enter/exit thresholds (hysteresis), and only successfully analyzed frames as negative evidence.
 - Camera outages or failed uploads must not lower a rabbit's confidence. Tune the decay rate and thresholds against labeled footage.
 - Use smoothed visit start/end times for the dashboard scatter plot and visit summaries.
 
@@ -14,19 +14,17 @@ SQLite write durability
 - The app uses WAL with synchronous=NORMAL to keep writes responsive on the USB flash drive.
 - A sudden power loss can roll back the latest database transaction, but should leave the database consistent. The source frame remains available to relabel.
 
-Before relying on the Pi deployment
------------------------------------
-- Confirm the systemd service writes BUNNYCAM_DATA_DIR to the USB-backed persistent data directory.
-- Back up the SQLite database and image directory before enabling automatic retention cleanup.
-- Confirm both ESP32 cameras upload to the Pi and the dashboard displays recent frames after deployment.
-- Phone notifications via ntfy are intentionally deferred until the model and detection pipeline are ready.
+Data and notifications
+----------------------
+- Keep a separate backup of the USB-backed database and images before enabling or using bulk cleanup.
+- Defer ntfy notifications until the detector and visit tracking have been validated.
 
 Prototype detector pilot
 ------------------------
 - The Pi pilot uses runs/detect/train-15/weights/best.pt (YOLO11s) as Model 0.01-Prototype_Train15.pt.
 - The systemd user service bunnycam-pilot runs in a separate Python environment. It uses two CPU threads and checks the newest recent frame from each camera every five seconds.
 - Selecting the prototype in Settings enables inference. Selecting No model pauses it. The worker loads only the repository checkpoint from pilot_weights, outside the upload directory.
-- Raw detections at confidence 0.35 or higher feed the dashboard. Use the service journal to inspect confidence and timing. Validate on separate visits and empty frames before tuning visit smoothing.
+- The pilot records candidate scores down to 5%. Scores of 35% or higher count as sightings. Use separate visits and empty frames to validate the pilot before tuning visit smoothing.
 
 Configurable boxes and animals
 ------------------------------
@@ -41,4 +39,15 @@ Model improvement for everyday users
 - Keep the review loop simple: confirm or correct a suggested box, draw a missing box, or mark the frame as empty. Save only labels the user has reviewed.
 - Show which animals, boxes, or empty scenes need more examples, and surface useful frames to review.
 - Guide users through training a candidate, comparing it with the current model on separate visits, and choosing whether to switch. Make it easy to return to the previous model.
-- Keep tools like dataset export and training parameters available as advanced options.
+- Use sensible training defaults and keep detailed hyperparameters under Advanced.
+
+
+Desktop training kit
+--------------------
+- Current exports already include a YOLO dataset and a Jupyter notebook. Keep the notebook as an optional route.
+- The first Train a model flow is implemented for each box. Offer a supported YOLO checkpoint and model size, with image size, epochs, batch size, learning rate, and other hyperparameters under Advanced.
+- Export a ZIP with the dataset, a validated config, a fixed and readable launcher and Python runner, and a pinned Ultralytics dependency for the Linux prototype. Record resolved package versions with the output. The form writes configuration values only.
+- The Linux launcher shows the config, asks before downloading, creates a local .venv without sudo, and trains from the exported config. The first end-to-end training run still needs validation.
+- Save the candidate checkpoint, resolved training config, and validation results in a model/ folder beside the dataset. Use separate visits for validation once the exporter can split by visit.
+- The Pi handles capture, labeling, export, and inference. The desktop runs training in its own environment. The app can guide the user through the workflow, and a paired desktop companion could later automate transfers and report progress.
+- Keep installing a trained candidate on the Pi a separate user action after comparison. Preserve the previous model for rollback.

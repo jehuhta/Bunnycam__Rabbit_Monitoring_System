@@ -25,6 +25,8 @@ from fastapi.templating import Jinja2Templates
 from PIL import Image, UnidentifiedImageError
 from starlette.background import BackgroundTask
 
+from training_kit.config import DEVICES, MODELS, NUMBERS, OPTIMIZERS, training_config
+
 
 BASE_DIR = Path(__file__).resolve().parent
 DATA_DIR = Path(os.environ.get("BUNNYCAM_DATA_DIR", BASE_DIR / "data")).expanduser()
@@ -921,11 +923,48 @@ def write_annotations(capture_id: str, cleaned: list[tuple]) -> dict:
     return {"ok": True, "annotated": True, "box_count": len(cleaned), "updated_at": now}
 
 
-@app.get("/datasets/export")
-def export_dataset(device: str):
+def export_device_id(device: str) -> str:
     device_id = clean_tag(device, "")
     if not device_id or device_id != device:
         raise HTTPException(status_code=400, detail="Invalid camera ID")
+    return device_id
+
+
+@app.get("/datasets/train", response_class=HTMLResponse)
+def train_model_page(request: Request, device: str):
+    device_id = export_device_id(device)
+    cameras = get_settings()["camera_labels"]
+    if device_id not in cameras:
+        raise HTTPException(404, "Camera not found")
+    return templates.TemplateResponse(
+        request=request,
+        name="train_model.html",
+        context={
+            "device": device_id,
+            "camera_label": cameras[device_id],
+            "models": MODELS,
+            "devices": DEVICES,
+            "numbers": NUMBERS,
+            "optimizers": OPTIMIZERS,
+            "defaults": training_config({}),
+        },
+    )
+
+
+@app.get("/datasets/export")
+def export_dataset(request: Request, device: str, kit: bool = False):
+    device_id = export_device_id(device)
+    config = None
+    if kit:
+        try:
+            options = {
+                key: value for key, value in request.query_params.items()
+                if key not in {"device", "kit", "device_preference"}
+            }
+            options["device"] = request.query_params.get("device_preference", "auto")
+            config = training_config(options)
+        except ValueError as error:
+            raise HTTPException(422, str(error)) from error
     with closing(connect_db()) as db:
         captures = db.execute(
             "SELECT c.* FROM captures c JOIN annotation_sets a ON a.capture_id = c.id "
@@ -956,6 +995,14 @@ def export_dataset(device: str):
     if not splits["train"]:
         splits["train"].append(splits["val"].pop())
 
+    if kit and not any(labels_by_capture.values()):
+        raise HTTPException(409, "Label at least one rabbit before creating a training kit")
+    if kit and not any(labels_by_capture.get(frame["id"]) for frame in splits["train"]):
+        positive = next(frame for frame in splits["val"] if labels_by_capture.get(frame["id"]))
+        splits["val"].remove(positive)
+        splits["val"].append(splits["train"].pop())
+        splits["train"].append(positive)
+
     temp = tempfile.NamedTemporaryFile(prefix="bunnycam-dataset-", suffix=".zip", delete=False)
     archive_path = temp.name
     temp.close()
@@ -977,6 +1024,10 @@ def export_dataset(device: str):
                 "names:\n  0: Aune\n  1: Dippi\nnc: 2\ntask: detect\n",
             )
             archive.write(BASE_DIR / "notebooks" / "train_bunnycam.ipynb", "train_bunnycam.ipynb")
+            if config is not None:
+                for name in ("train.sh", "train.py", "config.py", "requirements-training.txt"):
+                    archive.write(BASE_DIR / "training_kit" / name, name)
+                archive.writestr("training-config.json", json.dumps(config, indent=2) + "\n")
             empty_count = sum(not labels_by_capture.get(capture["id"]) for capture in captures)
             archive.writestr(
                 "README.txt",
@@ -985,7 +1036,12 @@ def export_dataset(device: str):
                 f"Frames with no rabbit boxes (negative examples): {empty_count}.\n"
                 "Class IDs: 0 = Aune, 1 = Dippi. Empty label files are intentional negative examples.\n"
                 "The split is deterministic by image ID; review it for near-duplicate frames before training.\n\n"
-                "Unzip the archive and open train_bunnycam.ipynb in Jupyter or VS Code. Run the cells in order.\n"
+                + (
+                    "For desktop training on Linux, unzip the archive and run bash train.sh from the extracted folder.\n"
+                    "Training outputs go under model/. The launcher asks before installing dependencies.\n\n"
+                    if kit else ""
+                )
+                + "Unzip the archive and open train_bunnycam.ipynb in Jupyter or VS Code. Run the cells in order.\n"
                 "For command-line training from the extracted directory:\n"
                 "yolo detect train model=yolo11n.pt data=dataset.yaml imgsz=640 epochs=100\n",
             )
@@ -995,7 +1051,7 @@ def export_dataset(device: str):
     return FileResponse(
         archive_path,
         media_type="application/zip",
-        filename=f"bunnycam-{device_id}-dataset.zip",
+        filename=f'bunnycam-{device_id}-{"training-kit" if kit else "dataset"}.zip',
         background=BackgroundTask(os.unlink, archive_path),
     )
 
