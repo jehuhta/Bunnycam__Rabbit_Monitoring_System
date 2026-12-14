@@ -65,6 +65,8 @@
     .chart-note { min-height:1.4rem; }
     .camera-card { overflow:hidden; }
     .camera-title { display:flex; align-items:center; justify-content:space-between; gap:.6rem; }
+    .camera-confidence { display:none; }
+    .dashboard[data-show-confidence] .camera-confidence { display:block; }
     .camera-preview { position:relative; margin:.55rem 0; }
     .camera-preview img { display:block; width:100%; aspect-ratio:4/3; object-fit:contain; background:var(--preview); border-radius:8px; }
     .camera-preview .placeholder { display:grid; place-items:center; aspect-ratio:4/3; background:var(--soft2); border-radius:8px; color:var(--muted); }
@@ -128,6 +130,7 @@
   </header>
 
   <main>
+    <label><input id="show-camera-confidence" type="checkbox"> Show model confidence</label>
     <section class="dashboard" aria-label="Camera status">
       {% for camera in cameras %}
       <article class="panel camera-card" data-camera="{{ camera.device_id }}">
@@ -141,6 +144,7 @@
           <svg data-camera-overlay aria-hidden="true"></svg>
         </div>
         <p class="meta">Camera {{ camera.device_id }} · Latest upload <span data-camera-age>{{ format_age(camera.age_seconds) }}</span></p>
+        <p class="meta camera-confidence" data-camera-confidence></p>
       </article>
       {% endfor %}
     </section>
@@ -316,6 +320,28 @@
       while (value >= 1024 && i < units.length - 1) { value /= 1024; i++; }
       return `${value.toFixed(i === 0 ? 0 : 1)} ${units[i]}`;
     };
+    const confidenceToggle = document.querySelector('#show-camera-confidence');
+    const cameraDashboard = document.querySelector('.dashboard');
+    try { confidenceToggle.checked = localStorage.getItem('bunnycam-show-camera-confidence') === 'on'; } catch (_) {}
+    function showCameraConfidence() {
+      cameraDashboard.toggleAttribute('data-show-confidence', confidenceToggle.checked);
+    }
+    confidenceToggle.addEventListener('change', () => {
+      try { localStorage.setItem('bunnycam-show-camera-confidence', confidenceToggle.checked ? 'on' : 'off'); } catch (_) {}
+      showCameraConfidence();
+    });
+    showCameraConfidence();
+
+    function describeConfidence(frame, active) {
+      if (!active) return 'Detector inactive';
+      if (!frame?.scores) return 'Waiting for model scores for this frame';
+      const percent = value => `${(value * 100).toFixed(1).replace(/\.0$/, '')}%`;
+      const score = rabbit => frame.scores[rabbit] == null
+        ? `below ${percent(frame.score_floor)} or no candidate`
+        : percent(frame.scores[rabbit]);
+      return `Aune: ${score('aune')} · Dippi: ${score('dippi')} · Sighting threshold: ${percent(frame.sighting_threshold)}`;
+    }
+
     function renderPilotOverlay(overlay, frame) {
       overlay.replaceChildren();
       if (!frame?.boxes.length) return;
@@ -379,6 +405,8 @@
             }
           }
           const frame = data.pilot_frames?.[camera.device_id];
+          const matchingFrame = frame?.capture_id === camera.latest_id ? frame : null;
+          card.querySelector('[data-camera-confidence]').textContent = describeConfidence(matchingFrame, pilotActive);
           const render = () => renderPilotOverlay(overlay,
             pilotActive && image?.complete && image.naturalWidth && frame?.capture_id === image.dataset.captureId ? frame : null);
           if (image) image.onload = render;

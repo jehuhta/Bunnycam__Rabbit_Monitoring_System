@@ -15,6 +15,8 @@ from ultralytics import YOLO
 DATA = Path(os.environ["BUNNYCAM_DATA_DIR"])
 CHECKPOINT = Path(__file__).with_name("pilot_weights") / "Model 0.01-Prototype_Train15.pt"
 HEARTBEAT = DATA / "pilot-detector.json"
+SIGHTING_CONFIDENCE = 0.35
+DIAGNOSTIC_CONFIDENCE = 0.05
 
 
 def latest_frames():
@@ -53,13 +55,21 @@ def main():
                 started = time.monotonic()
                 result = model.predict(
                     str(DATA / "images" / filename), device="cpu", imgsz=640,
-                    conf=0.35, max_det=20, verbose=False,
+                    conf=DIAGNOSTIC_CONFIDENCE, max_det=20, verbose=False,
                 )[0]
-                detections = [
+                candidates = [
                     {"rabbit": result.names[int(label)].casefold(), "confidence": confidence, "bounds": bounds}
                     for label, confidence, bounds in zip(
                         result.boxes.cls.tolist(), result.boxes.conf.tolist(), result.boxes.xyxyn.tolist()
                     )
+                ]
+                scores = {}
+                for candidate in candidates:
+                    rabbit = candidate["rabbit"]
+                    scores[rabbit] = max(scores.get(rabbit, 0), candidate["confidence"])
+                detections = [
+                    candidate for candidate in candidates
+                    if candidate["confidence"] >= SIGHTING_CONFIDENCE
                 ]
                 height, width = result.orig_shape
                 request = Request(
@@ -71,6 +81,8 @@ def main():
                     pass
                 processed[device] = {
                     "capture_id": capture_id, "width": width, "height": height, "boxes": detections,
+                    "scores": scores, "score_floor": DIAGNOSTIC_CONFIDENCE,
+                    "sighting_threshold": SIGHTING_CONFIDENCE,
                 }
                 logging.info("%s %s %.2fs %s", device, capture_id, time.monotonic() - started, detections)
             except Exception:
