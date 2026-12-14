@@ -1,0 +1,14 @@
+[Unit]
+Description=Bunnycam prototype detector
+After=bunnycam-web.service
+
+[Service]
+WorkingDirectory=/home/bunnycam/bunnycam_app
+Environment=BUNNYCAM_DATA_DIR=/home/bunnycam/bunnycam_data
+ExecStart=/home/bunnycam/bunnycam_app/.pilot-venv/bin/python pilot_detector.py
+Nice=10
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=default.target

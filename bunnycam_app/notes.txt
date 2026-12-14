@@ -20,3 +20,10 @@ Before relying on the Pi deployment
 - Back up the SQLite database and image directory before enabling automatic retention cleanup.
 - Confirm both ESP32 cameras upload to the Pi and the dashboard displays recent frames after deployment.
 - Phone notifications via ntfy are intentionally deferred until the model and detection pipeline are ready.
+
+Prototype detector pilot
+------------------------
+- The Pi pilot uses runs/detect/train-15/weights/best.pt (YOLO11s) as Model 0.01-Prototype_Train15.pt.
+- The systemd user service bunnycam-pilot runs in a separate Python environment. It uses two CPU threads and checks the newest recent frame from each camera every five seconds.
+- Selecting the prototype in Settings enables inference. Selecting No model pauses it. The worker loads only the repository checkpoint from pilot_weights, outside the upload directory.
+- Raw detections at confidence 0.35 or higher feed the dashboard. Use the service journal to inspect confidence and timing. Validate on separate visits and empty frames before tuning visit smoothing.

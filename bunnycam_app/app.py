@@ -510,6 +510,7 @@ def dashboard(request: Request):
             "settings": settings,
             "cameras": camera_status(settings),
             "rabbits": rabbit_status(settings),
+            "pilot_active": pilot_detector_active(),
             "storage": storage_status(settings["low_storage_percent"]),
             "models": model_entries(),
             "active_model": active_model_name(),
@@ -1115,6 +1116,15 @@ async def save_settings(request: Request):
     return {"ok": True, "settings": get_settings(), "expired_images_removed": removed}
 
 
+def pilot_detector_active() -> bool:
+    try:
+        heartbeat = json.loads((DATA_DIR / "pilot-detector.json").read_text())
+        age = datetime.now(timezone.utc).timestamp() - heartbeat["updated"]
+        return heartbeat["active"] is True and 0 <= age < 45
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+
+
 @app.get("/api/status")
 def status():
     settings = get_settings()
@@ -1122,7 +1132,7 @@ def status():
         "cameras": camera_status(settings),
         "rabbits": rabbit_status(settings),
         "storage": storage_status(settings["low_storage_percent"]),
-        "rabbit_detection": "not_configured",
+        "rabbit_detection": "pilot" if pilot_detector_active() else "inactive",
     }
 
 

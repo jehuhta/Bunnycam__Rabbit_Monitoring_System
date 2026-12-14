@@ -71,7 +71,7 @@
     <section class="panel" aria-labelledby="model-title">
       <div class="row">
         <div><h2 id="model-title">Detection model</h2><p class="muted">Upload and select a versioned model checkpoint.</p></div>
-        <span class="status">Inference not connected</span>
+        <span class="status">Prototype inference</span>
       </div>
       <div class="row">
         <label for="active-model">Selected model
@@ -87,7 +87,7 @@
         </label>
         <button type="button" id="upload-model">Upload and select</button>
       </div>
-      <p class="muted">Name files like <code>Model 0.01-Name_of_cool_model_Luna_chooses.pt</code>. Checkpoints are stored with app data. Selecting a model records the chosen version; the detection pipeline is not connected yet.</p>
+      <p class="muted">Name files like <code>Model 0.01-Name_of_cool_model_Luna_chooses.pt</code>. Checkpoints are stored with app data. Select Prototype_Train15 to run the pilot detector on the Pi. Select No model to pause it. Other checkpoints can be stored here for future use.</p>
       <p class="notice" id="model-message" role="status" aria-live="polite"></p>
     </section>
 
@@ -117,7 +117,7 @@
       <section class="panel" aria-labelledby="rabbit-alerts-title">
         <h2 id="rabbit-alerts-title">Rabbit presence thresholds</h2>
         <p class="muted">The dashboard will show how long it has been since each rabbit was last detected at either box. Warning and alert states start at the thresholds below.</p>
-        <p class="note">The detector is not connected yet, so sighting timers and phone notifications are inactive. ntfy delivery can be added after the model is ready.</p>
+        <p class="note">Prototype detections can include false positives. Phone notifications are deferred until the model is ready.</p>
         <div class="color-settings">
           <label for="warning-color"><span class="swatch" style="background:{{ settings.rabbit_alerts.warning_color }}"></span>Warning color
             <input id="warning-color" type="color" value="{{ settings.rabbit_alerts.warning_color }}">
@@ -165,7 +165,7 @@
               <label class="camera-setting-toggle"><span>Enable overstay warnings</span><input type="checkbox" data-overstay-enabled {% if profile.overstay_enabled %}checked{% endif %}></label>
               <label class="camera-setting"><span>Overstay after</span> <span class="duration-input"><input type="number" data-overstay-seconds min="3" max="14400" value="{{ profile.overstay_visit_seconds }}"> <span>sec</span></span></label>
             </fieldset>
-            <p class="muted">Visit labels and overstay warnings become active when detection is connected.</p>
+            <p class="muted">Visit labels and overstay warnings are planned for the full detector.</p>
           </section>
           {% endfor %}
         </div>

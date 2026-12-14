@@ -142,7 +142,7 @@
     <section class="panel" aria-labelledby="rabbit-activity-title" style="--warning-color:{{ settings.rabbit_alerts.warning_color }};--alert-color:{{ settings.rabbit_alerts.alert_color }}">
       <div class="row">
         <div><h2 id="rabbit-activity-title">Last seen at either box</h2><p class="muted">Time since the detector last identified each rabbit.</p></div>
-        <span class="status unknown">Detector not connected</span>
+        <span id="detector-state" class="status {{ 'online' if pilot_active else 'unknown' }}">{{ 'Prototype detector active' if pilot_active else 'Detector inactive' }}</span>
       </div>
       <div class="rabbit-grid">
         {% for rabbit in rabbits %}
@@ -154,7 +154,7 @@
         </article>
         {% endfor %}
       </div>
-      <p class="meta" style="margin:.7rem 0 0">Thresholds and colors are configurable in Settings. Sighting timers begin when the model is connected.</p>
+      <p class="meta" style="margin:.7rem 0 0">Thresholds and colors are configurable in Settings. Prototype detections can include false positives.</p>
     </section>
 
     <section class="panel" aria-labelledby="sightings-chart-title">
@@ -197,7 +197,7 @@
 
   </main>
 
-  <footer>Camera previews check for uploads every 5 seconds; the current ESP32 firmware sends a still about every 30 seconds, so this is an automatically refreshed snapshot view, not continuous video. Sighting timers remain inactive until the detection model is connected.</footer>
+  <footer>Camera previews check for uploads every 5 seconds; the current ESP32 firmware sends a still about every 30 seconds, so this is an automatically refreshed snapshot view, not continuous video.</footer>
   <script>
     const themeSelect = document.querySelector('#theme-select');
     themeSelect.value = document.documentElement.dataset.theme || 'mauve';
@@ -315,6 +315,10 @@
         const response = await fetch('/api/status', {cache:'no-store'});
         if (!response.ok) return;
         const data = await response.json();
+        const pilotActive = data.rabbit_detection === 'pilot';
+        const detector = document.querySelector('#detector-state');
+        detector.textContent = pilotActive ? 'Prototype detector active' : 'Detector inactive';
+        detector.className = pilotActive ? 'status online' : 'status unknown';
         data.cameras.forEach(camera => {
           const card = document.querySelector(`[data-camera="${CSS.escape(camera.device_id)}"]`);
           if (!card) return;
