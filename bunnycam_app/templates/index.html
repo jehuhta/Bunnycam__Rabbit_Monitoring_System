@@ -185,11 +185,14 @@
     <section class="panel" aria-labelledby="sightings-chart-title">
       <div class="row">
         <div><h2 id="sightings-chart-title">Rabbit visits by time of day</h2></div>
-        <label for="sightings-x-limit">X-axis limit
-          <select id="sightings-x-limit" aria-label="X-axis upper limit in hours">
-            <option value="24">24 hrs</option><option value="12">12 hrs</option><option value="8">8 hrs</option><option value="4">4 hrs</option>
-          </select>
-        </label>
+        <div class="row">
+          <label for="sightings-x-limit">X-axis limit
+            <select id="sightings-x-limit" aria-label="X-axis upper limit in hours">
+              <option value="24">24 hrs</option><option value="12">12 hrs</option><option value="8">8 hrs</option><option value="4">4 hrs</option>
+            </select>
+          </label>
+          <label><input id="sightings-demo" type="checkbox"> Show demo visits</label>
+        </div>
       </div>
       <div class="sighting-legend" aria-label="Chart legend">
         <span class="legend-item">
@@ -241,7 +244,22 @@
       art.src = 'data:image/svg+xml,' + encodeURIComponent(new XMLSerializer().serializeToString(svg));
       rabbitMarkers[rabbit] = {art, border};
     }
-    let sightingVisits=[];
+    let sightingVisits = [];
+    let sightingsLoadFailed = false;
+    const demoToggle = document.querySelector('#sightings-demo');
+    const demoVisits = [
+      ['dippi', 55, 24, 2],
+      ['aune', 130, 72, 3],
+      ['dippi', 195, 110, 4],
+      ['aune', 460, 45, 2],
+      ['dippi', 715, 175, 6],
+      ['aune', 1020, 130, 5],
+    ].map(([rabbit_id, time_minutes, duration_seconds, frames]) => ({
+      rabbit_id, time_minutes, duration_seconds, frames,
+      time_label: `Demo · ${String(Math.floor(time_minutes / 60)).padStart(2, '0')}:${String(time_minutes % 60).padStart(2, '0')}`,
+    }));
+    const activeVisits = () => demoToggle.checked ? demoVisits : sightingVisits;
+    demoToggle.addEventListener('change', drawSightingsChart);
     const xLimitSelect=document.querySelector('#sightings-x-limit');
     let xAxisLimitHours=24;
     try{
@@ -270,7 +288,8 @@
       sightingCtx.clearRect(0,0,width,height);
       const plot={left:66,right:width-30,top:18,bottom:height-50};
       const plotWidth=plot.right-plot.left,plotHeight=plot.bottom-plot.top;
-      const maxDuration=Math.max(0,...sightingVisits.map(visit=>visit.duration_seconds));
+      const visits = activeVisits();
+      const maxDuration = visits.reduce((longest, visit) => Math.max(longest, visit.duration_seconds), 0);
       const maxMinutes=Math.max(5,Math.ceil(maxDuration/60/5)*5);
       sightingCtx.font='12px system-ui,sans-serif';sightingCtx.lineWidth=1;
       sightingCtx.textBaseline='middle';sightingCtx.textAlign='right';
@@ -288,33 +307,58 @@
         sightingCtx.fillStyle=muted;sightingCtx.fillText(`${hour} hrs`,x,plot.bottom+10);
       }
       {
-        sightingVisits.filter(visit=>visit.time_minutes<=xAxisLimitHours*60).forEach(visit=>{
+        visits.filter(visit=>visit.time_minutes<=xAxisLimitHours*60).forEach(visit=>{
           const marker = rabbitMarkers[visit.rabbit_id];
-          if (!marker?.art.naturalWidth) return;
+          if (!marker) return;
           const x=plot.left+plotWidth*visit.time_minutes/(xAxisLimitHours*60);
           const y=plot.bottom-plotHeight*Math.min(visit.duration_seconds/60,maxMinutes)/maxMinutes;
           const icon = 30;
           sightingCtx.save();sightingCtx.beginPath();sightingCtx.arc(x,y,icon/2+2,0,Math.PI*2);sightingCtx.fillStyle='white';sightingCtx.fill();sightingCtx.clip();
-          sightingCtx.drawImage(marker.art, x-icon/2, y-icon/2, icon, icon);
+          if (marker.art.naturalWidth) {
+            sightingCtx.drawImage(marker.art, x-icon/2, y-icon/2, icon, icon);
+          } else {
+            sightingCtx.fillStyle = marker.border;
+            sightingCtx.fillRect(x-icon/2, y-icon/2, icon, icon);
+          }
           sightingCtx.restore();
           sightingCtx.strokeStyle=marker.border;sightingCtx.lineWidth=2;sightingCtx.beginPath();sightingCtx.arc(x,y,icon/2+1,0,Math.PI*2);sightingCtx.stroke();
         });
       }
-      const visibleCount=sightingVisits.filter(visit=>visit.time_minutes<=xAxisLimitHours*60).length;
-      chartNote.textContent=sightingVisits.length?`${visibleCount} of ${sightingVisits.length} visits shown before ${xAxisLimitHours} hrs. Hover or tap a point for its start time, duration, and frame count.`:'No detector sightings recorded yet.';
+      const visibleCount = visits.filter(visit => visit.time_minutes <= xAxisLimitHours * 60).length;
+      if (demoToggle.checked) {
+        chartNote.textContent = `Demo visits · ${visibleCount} shown. These points are sample data.`;
+      } else if (sightingsLoadFailed) {
+        chartNote.textContent = 'Could not refresh recorded visits. Retrying shortly.';
+      } else if (!visits.length) {
+        chartNote.textContent = 'No detector sightings recorded yet.';
+      } else if (!visibleCount) {
+        chartNote.textContent = 'No visits in this time range. Choose 24 hrs to see all recorded times.';
+      } else {
+        chartNote.textContent = `${visibleCount} of ${visits.length} visits shown. Hover over a point for details.`;
+      }
     }
-    async function refreshSightings(){
-      try{const response=await fetch('/api/sighting-visits',{cache:'no-store'});if(!response.ok)return;sightingVisits=(await response.json()).visits||[];drawSightingsChart()}catch(_){}
+
+    async function refreshSightings() {
+      try {
+        const response = await fetch('/api/sighting-visits', {cache:'no-store'});
+        if (!response.ok) throw new Error('Could not load sightings');
+        sightingVisits = (await response.json()).visits || [];
+        sightingsLoadFailed = false;
+      } catch (_) {
+        sightingsLoadFailed = true;
+      }
+      drawSightingsChart();
     }
     window.addEventListener('resize',drawSightingsChart);
     sightingCanvas.addEventListener('pointermove',event=>{
-      if(!sightingVisits.length)return;
+      if (!activeVisits().length) return;
       const rect=sightingCanvas.getBoundingClientRect(),width=rect.width,height=rect.height;
       const plot={left:66,right:width-30,top:18,bottom:height-50};
-      const maxDuration=Math.max(0,...sightingVisits.map(visit=>visit.duration_seconds));
+      const visits = activeVisits();
+      const maxDuration = visits.reduce((longest, visit) => Math.max(longest, visit.duration_seconds), 0);
       const maxMinutes=Math.max(5,Math.ceil(maxDuration/60/5)*5);
       let nearest=null,distance=Infinity;
-      for(const visit of sightingVisits.filter(item=>item.time_minutes<=xAxisLimitHours*60)){
+      for(const visit of visits.filter(item=>item.time_minutes<=xAxisLimitHours*60)){
         const x=plot.left+(plot.right-plot.left)*visit.time_minutes/(xAxisLimitHours*60);
         const y=plot.bottom-(plot.bottom-plot.top)*Math.min(visit.duration_seconds/60,maxMinutes)/maxMinutes;
         const d=Math.hypot(event.clientX-rect.left-x,event.clientY-rect.top-y);
