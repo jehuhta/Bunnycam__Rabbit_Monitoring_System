@@ -68,6 +68,16 @@
 {% include 'confidence-banners.css' %}
     .camera-confidence { display:none; gap:.4rem; flex-wrap:wrap; }
     .dashboard[data-show-confidence] .camera-confidence { display:flex; }
+    .confidence-pending {
+      border-color:var(--accent);
+      animation:confidence-glow 2s ease-in-out infinite;
+    }
+    @keyframes confidence-glow {
+      50% { box-shadow:0 0 .6rem color-mix(in srgb, var(--accent) 45%, transparent); }
+    }
+    @media (prefers-reduced-motion:reduce) {
+      .confidence-pending { animation:none; }
+    }
     .camera-preview { position:relative; margin:.55rem 0; }
     .camera-preview img { display:block; width:100%; aspect-ratio:4/3; object-fit:contain; background:var(--preview); border-radius:8px; }
     .camera-preview .placeholder { display:grid; place-items:center; aspect-ratio:4/3; background:var(--soft2); border-radius:8px; color:var(--muted); }
@@ -335,7 +345,13 @@
 
     function renderConfidence(container, frame, active) {
       if (!active || !frame?.scores) {
-        container.textContent = active ? 'Waiting for model scores for this frame' : 'Detector inactive';
+        const status = document.createElement('span');
+        status.className = active ? 'confidence-badge confidence-pending' : 'confidence-badge';
+        status.textContent = active ? 'Waiting for model scores for this frame' : 'Detector inactive';
+        if (container.firstElementChild?.className !== status.className ||
+            container.firstElementChild?.textContent !== status.textContent) {
+          container.replaceChildren(status);
+        }
         return;
       }
       const percent = value => `${(value * 100).toFixed(1).replace(/\.0$/, '')}%`;
