@@ -107,19 +107,18 @@
           </fieldset>
         </div>
         <div class="filter-footer">
-          <span class="muted">{{ settings.timezone }} · Daily hours can cross midnight</span>
+          <span class="muted">{{ settings.timezone }}</span>
           <button type="submit">Apply filters</button>
         </div>
       </form>
-      <section aria-label="Kept dataset balance">
-        <h3>Kept dataset balance {% if device %}· {{ settings.camera_labels.get(device, device) }}{% else %}· both boxes{% endif %}</h3>
+      <section aria-label="Dataset balance">
+        <h3>Dataset balance {% if device %}· {{ settings.camera_labels.get(device, device) }}{% else %}· both boxes{% endif %}</h3>
         <div class="dataset-stats">
           <div class="dataset-stat"><span class="muted">Reviewed kept frames</span><strong>{{ dataset_stats.reviewed_keep }}</strong></div>
           <div class="dataset-stat aune"><span class="muted">Aune appears</span><strong>{{ dataset_stats.aune_images }}</strong><span class="muted">{{ dataset_stats.aune_images_percent }}%</span></div>
           <div class="dataset-stat dippi"><span class="muted">Dippi appears</span><strong>{{ dataset_stats.dippi_images }}</strong><span class="muted">{{ dataset_stats.dippi_images_percent }}%</span></div>
           <div class="dataset-stat"><span class="muted">No rabbit (negative)</span><strong>{{ dataset_stats.empty_images }}</strong><span class="muted">{{ dataset_stats.empty_images_percent }}%</span></div>
         </div>
-        {% if dataset_stats.unlabeled_keep %}<p class="meta stats-note">{{ dataset_stats.unlabeled_keep }} kept frame{{ '' if dataset_stats.unlabeled_keep == 1 else 's' }} still need labels and are not included above.</p>{% endif %}
         <p class="meta stats-note">Frames with both rabbits count in both rabbit totals; negative frames have no boxes.</p>
       </section>
       <nav class="subnav" aria-label="Review state">
