@@ -7,7 +7,16 @@
   <script>
     try { const t=localStorage.getItem('bunnycam-theme'); if(['light','dark','mauve'].includes(t)) document.documentElement.dataset.theme=t; } catch (_) {}
   </script>
+  <script>
+    try {
+      if (sessionStorage.getItem('bunnycam-queue-review-scroll')) {
+        document.documentElement.dataset.restoringReview = '';
+        setTimeout(() => { delete document.documentElement.dataset.restoringReview; }, 1000);
+      }
+    } catch (_) {}
+  </script>
   <style>
+    html[data-restoring-review] body { visibility:hidden; }
     :root { color-scheme:light; --page:#f3f5f2; --text:#202820; --panel:#fff; --border:#dfe5dc; --muted:#657066; --soft:#f5f7f4; --soft2:#edf1eb; --accent:#28663f; --accent-text:#fff; --link:#285f3b; --accent-soft:#e8f1e8; --secondary:#e4e9e4; --secondary-border:#879487; --input:#fff; --pill:#ccd5ca; --positive:#17663a; --positive-bg:#e7f5eb; --negative:#9b3024; --negative-bg:#fff0ed; --preview:#172019; font:15px/1.5 system-ui,sans-serif; background:var(--page); color:var(--text); }
     :root[data-theme="dark"] { color-scheme:dark; --page:#17191f; --text:#e5e7ee; --panel:#22252d; --border:#353944; --muted:#a2a8b5; --soft:#292d36; --soft2:#252a33; --accent:#3f8f5a; --accent-text:#fff; --link:#a7deb5; --accent-soft:#26392d; --secondary:#515966; --secondary-border:#737b88; --input:#191c23; --pill:#414753; --positive:#a7e4b7; --positive-bg:#243b2c; --negative:#ffb4a8; --negative-bg:#472a2a; --preview:#12151a; }
     :root[data-theme="mauve"] { color-scheme:dark; --page:#1e1e2e; --text:#cdd6f4; --panel:#181825; --border:#45475a; --muted:#a6adc8; --soft:#313244; --soft2:#242436; --accent:#cba6f7; --accent-text:#1e1e2e; --link:#cba6f7; --accent-soft:#313244; --secondary:#585b70; --secondary-border:#7d8098; --input:#1e1e2e; --pill:#585b70; --positive:#a6e3a1; --positive-bg:#26382d; --negative:#f38ba8; --negative-bg:#452a38; --preview:#11111b; }
@@ -153,7 +162,7 @@
       </div>
       <div class="capture-grid">
         {% for capture in captures %}
-        <article class="capture">
+        <article class="capture" data-capture-id="{{ capture.id }}">
           <div class="queue-preview">
             <img src="/images/{{ capture.id }}" alt="Frame received {{ capture.received_at }}" loading="lazy">
             {% set overlay = model_overlays.get(capture.id) %}
@@ -192,8 +201,8 @@
           </div>
           <div class="actions">
             <a class="button-link secondary" href="/annotate/{{ capture.id }}?state={{ state }}{% if device %}&amp;device={{ device|urlencode }}{% endif %}{% if time_query %}&amp;{{ time_query }}{% endif %}">{% if capture.annotated %}Edit labels{% else %}Annotate{% endif %}</a>
-            <form method="post" action="/images/captures/{{ capture.id }}/review?state=keep&amp;return_state={{ state }}{% if device %}&amp;device={{ device|urlencode }}{% endif %}{% if time_query %}&amp;{{ time_query }}{% endif %}"><button type="submit">Keep</button></form>
-            <form method="post" action="/images/captures/{{ capture.id }}/review?state=discard&amp;return_state={{ state }}{% if device %}&amp;device={{ device|urlencode }}{% endif %}{% if time_query %}&amp;{{ time_query }}{% endif %}"><button class="secondary" type="submit">Discard</button></form>
+            <form data-frame-review method="post" action="/images/captures/{{ capture.id }}/review?state=keep&amp;return_state={{ state }}{% if device %}&amp;device={{ device|urlencode }}{% endif %}{% if time_query %}&amp;{{ time_query }}{% endif %}"><button type="submit">Keep</button></form>
+            <form data-frame-review method="post" action="/images/captures/{{ capture.id }}/review?state=discard&amp;return_state={{ state }}{% if device %}&amp;device={{ device|urlencode }}{% endif %}{% if time_query %}&amp;{{ time_query }}{% endif %}"><button class="secondary" type="submit">Discard</button></form>
           </div>
         </article>
         {% endfor %}
@@ -227,6 +236,33 @@
     const themeSelect=document.querySelector('#theme-select');
     themeSelect.value=document.documentElement.dataset.theme||'mauve';
     themeSelect.addEventListener('change',()=>{document.documentElement.dataset.theme=themeSelect.value;try{localStorage.setItem('bunnycam-theme',themeSelect.value)}catch(_){}});
+    const reviewScrollKey = 'bunnycam-queue-review-scroll';
+    captureGrid?.addEventListener('submit', event => {
+      if (!event.target.matches('[data-frame-review]')) return;
+      const card = event.target.closest('[data-capture-id]');
+      try {
+        sessionStorage.setItem(reviewScrollKey, JSON.stringify({
+          id: card.dataset.captureId,
+          nextId: card.nextElementSibling?.dataset.captureId,
+          top: card.getBoundingClientRect().top,
+          scrollY: window.scrollY,
+        }));
+      } catch (_) {}
+    });
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(reviewScrollKey));
+      sessionStorage.removeItem(reviewScrollKey);
+      if (saved) {
+        const findCard = id => id && captureGrid?.querySelector(`[data-capture-id="${CSS.escape(id)}"]`);
+        const anchor = findCard(saved.id) || findCard(saved.nextId);
+        const position = anchor ? window.scrollY + anchor.getBoundingClientRect().top - saved.top : saved.scrollY;
+        window.scrollTo(0, position);
+      }
+    } catch (_) {
+      // The queue still works if browser storage is unavailable.
+    } finally {
+      delete document.documentElement.dataset.restoringReview;
+    }
     setInterval(()=>location.reload(),30000);
   </script>
 </body>
