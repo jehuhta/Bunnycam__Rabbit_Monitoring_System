@@ -159,7 +159,7 @@
 
     <section class="panel" aria-labelledby="sightings-chart-title">
       <div class="row">
-        <div><h2 id="sightings-chart-title">Rabbit visits by time of day</h2><p class="muted">Visits from the last 30 days · local 24-hour time</p></div>
+        <div><h2 id="sightings-chart-title">Rabbit visits by time of day</h2><p class="muted">Visits from the last 30 days · {{ settings.timezone }} · 24-hour time</p></div>
         <label for="sightings-x-limit">X-axis limit
           <select id="sightings-x-limit" aria-label="X-axis upper limit in hours">
             <option value="24">24 hrs</option><option value="12">12 hrs</option><option value="8">8 hrs</option><option value="4">4 hrs</option>
@@ -272,7 +272,7 @@
           sightingCtx.save();sightingCtx.beginPath();sightingCtx.arc(x,y,icon/2+2,0,Math.PI*2);sightingCtx.fillStyle='white';sightingCtx.fill();sightingCtx.clip();
           sightingCtx.drawImage(marker.art, x-icon/2, y-icon/2, icon, icon);
           sightingCtx.restore();
-          sightingCtx.strokeStyle=marker.border;sightingCtx.lineWidth=1.5;sightingCtx.beginPath();sightingCtx.arc(x,y,icon/2+1,0,Math.PI*2);sightingCtx.stroke();
+          sightingCtx.strokeStyle=marker.border;sightingCtx.lineWidth=2;sightingCtx.beginPath();sightingCtx.arc(x,y,icon/2+1,0,Math.PI*2);sightingCtx.stroke();
         });
       }
       const visibleCount=sightingVisits.filter(visit=>visit.time_minutes<=xAxisLimitHours*60).length;

@@ -80,9 +80,12 @@
           <option value="{{ camera.device_id }}" {% if device == camera.device_id %}selected{% endif %}>{{ camera.label }}</option>
           {% endfor %}
         </select>
-        <label>From (UTC) <input type="datetime-local" name="from_time" value="{{ time_filters.get('from_time', '') }}"></label>
-        <label>Through (UTC) <input type="datetime-local" name="to_time" value="{{ time_filters.get('to_time', '') }}"></label>
+        <label>From <input type="datetime-local" name="from_time" value="{{ time_filters.get('from_time', '') }}"></label>
+        <label>Through <input type="datetime-local" name="to_time" value="{{ time_filters.get('to_time', '') }}"></label>
+        <label>Daily from <input type="time" name="daily_from" value="{{ time_filters.get('daily_from', '') }}"></label>
+        <label>Daily through <input type="time" name="daily_through" value="{{ time_filters.get('daily_through', '') }}"></label>
         <button type="submit">Apply filters</button>
+        <span class="muted">{{ settings.timezone }} · A daily range can cross midnight</span>
       </form>
       <section aria-label="Kept dataset balance">
         <h3>Kept dataset balance {% if device %}· {{ settings.camera_labels.get(device, device) }}{% else %}· both boxes{% endif %}</h3>
@@ -106,7 +109,7 @@
         {% for capture in captures %}
         <article class="capture">
           <img src="/images/{{ capture.id }}" alt="Frame received {{ capture.received_at }}" loading="lazy">
-          <div class="meta">{{ capture.received_at.replace('T', ' ') }} UTC</div>
+          <div class="meta">{{ capture_clock(capture.received_at) }}</div>
           <div class="meta">{{ settings.camera_labels.get(capture.device_id, capture.device_id) }} · {{ capture.image_type }}</div>
           <div class="badges" aria-label="Review and label counts">
             <span class="pill review-{{ capture.review_state }}">{% if capture.review_state == 'keep' %}Kept{% elif capture.review_state == 'discard' %}Discarded{% else %}New{% endif %}</span>

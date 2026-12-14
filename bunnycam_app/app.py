@@ -15,6 +15,7 @@ import zipfile
 from contextlib import asynccontextmanager, closing, suppress
 from datetime import datetime, time, timedelta, timezone
 from pathlib import Path
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from urllib.parse import urlencode
 
 from fastapi import FastAPI, HTTPException, Query, Request
@@ -51,6 +52,7 @@ DEFAULT_RABBIT_ALERTS = {
 }
 DEFAULT_SETTINGS = {
     "camera_stale_minutes": 3,
+    "timezone": "Europe/Helsinki",
     "low_storage_percent": 15,
     "rabbit_alerts": DEFAULT_RABBIT_ALERTS,
     "image_retention": {"enabled": False, "days": 30, "discard_enabled": False},
@@ -537,14 +539,16 @@ def settings_page(request: Request):
 
 def capture_time_filters(request: Request) -> dict[str, str]:
     filters = {}
-    for key in ("from_time", "to_time"):
+    formats = {"from_time": "%Y-%m-%dT%H:%M", "to_time": "%Y-%m-%dT%H:%M",
+               "daily_from": "%H:%M", "daily_through": "%H:%M"}
+    for key, fmt in formats.items():
         value = request.query_params.get(key, "")
         if not value:
             continue
         try:
-            filters[key] = datetime.strptime(value, "%Y-%m-%dT%H:%M").strftime("%Y-%m-%dT%H:%M")
+            filters[key] = datetime.strptime(value, fmt).strftime(fmt)
         except ValueError:
-            raise HTTPException(422, "Capture dates must include a valid date and time")
+            raise HTTPException(422, "Invalid capture date or time filter")
     if filters.get("from_time", "") > filters.get("to_time", "9999"):
         raise HTTPException(422, "From must be earlier than or equal to Through")
     return filters
@@ -554,9 +558,28 @@ def capture_time_conditions(filters: dict[str, str]) -> tuple[list[str], list[st
     conditions, params = [], []
     for key, operator in (("from_time", ">="), ("to_time", "<=")):
         if key in filters:
-            conditions.append(f"substr(received_at, 1, 16) {operator} ?")
+            conditions.append(f"capture_local_minute(received_at) {operator} ?")
             params.append(filters[key])
+    start, end = filters.get("daily_from"), filters.get("daily_through")
+    clock = "substr(capture_local_minute(received_at), 12, 5)"
+    if start and end and start > end:
+        conditions.append(f"({clock} >= ? OR {clock} <= ?)")
+        params.extend((start, end))
+    else:
+        if start:
+            conditions.append(f"{clock} >= ?")
+            params.append(start)
+        if end:
+            conditions.append(f"{clock} <= ?")
+            params.append(end)
     return conditions, params
+
+
+def local_capture_minute(value: str, zone: ZoneInfo) -> str:
+    timestamp = datetime.fromisoformat(value)
+    if timestamp.tzinfo is None:
+        timestamp = timestamp.replace(tzinfo=timezone.utc)
+    return timestamp.astimezone(zone).strftime("%Y-%m-%dT%H:%M")
 
 
 @app.get("/annotations", response_class=HTMLResponse)
@@ -578,7 +601,10 @@ def annotation_queue(
     where_sql = f" WHERE {' AND '.join(conditions)}" if conditions else ""
     sql = f"SELECT * FROM captures{where_sql} ORDER BY received_at DESC, id DESC LIMIT 1000"
 
+    settings = get_settings()
+    zone = ZoneInfo(settings["timezone"])
     with closing(connect_db()) as db:
+        db.create_function("capture_local_minute", 1, lambda value: local_capture_minute(value, zone), deterministic=True)
         captures = db.execute(sql, params).fetchall()
         count_conditions, count_params = capture_time_conditions(time_filters)
         if device:
@@ -641,7 +667,6 @@ def annotation_queue(
         for row in captures
     ]
 
-    settings = get_settings()
     cameras = camera_status(settings)
 
     return templates.TemplateResponse(
@@ -657,6 +682,7 @@ def annotation_queue(
             "annotated_counts": annotated_counts,
             "dataset_stats": dataset_stats,
             "time_filters": time_filters,
+            "capture_clock": lambda value: local_capture_minute(value, zone).replace("T", " "),
             "time_query": urlencode(time_filters),
         },
     )
@@ -681,7 +707,9 @@ def annotate_page(
         params.append(device)
     where_sql = f" WHERE {' AND '.join(conditions)}" if conditions else ""
     sql = f"SELECT id FROM captures{where_sql} ORDER BY received_at DESC, id DESC LIMIT 1000"
+    zone = ZoneInfo(settings["timezone"])
     with closing(connect_db()) as db:
+        db.create_function("capture_local_minute", 1, lambda value: local_capture_minute(value, zone), deterministic=True)
         image_ids = [row["id"] for row in db.execute(sql, params).fetchall()]
     try:
         current_index = image_ids.index(capture_id)
@@ -952,6 +980,16 @@ async def save_settings(request: Request):
                 raise HTTPException(status_code=422, detail=f"{key} must be between {low} and {high}")
             updated[key] = value
 
+    if "timezone" in payload:
+        zone_name = payload["timezone"]
+        try:
+            if not isinstance(zone_name, str) or not zone_name or len(zone_name) > 100:
+                raise ValueError
+            ZoneInfo(zone_name)
+        except (ValueError, ZoneInfoNotFoundError):
+            raise HTTPException(422, "Enter a timezone such as Europe/Helsinki or UTC")
+        updated["timezone"] = zone_name
+
     current = get_settings()
     retention_payload = payload.get("image_retention")
     if retention_payload is not None:
@@ -1090,6 +1128,7 @@ def status():
 @app.get("/api/sighting-visits")
 def sighting_visits():
     """Group nearby detector frames into observed rabbit visits from the last 30 days."""
+    zone = ZoneInfo(get_settings()["timezone"])
     cutoff = (datetime.now(timezone.utc) - timedelta(days=30)).isoformat(timespec="seconds")
     with closing(connect_db()) as db:
         rows = db.execute(
@@ -1105,7 +1144,7 @@ def sighting_visits():
 
     def finish(rabbit_id: str) -> None:
         visit = active.pop(rabbit_id)
-        local_start = visit["start"].astimezone()
+        local_start = visit["start"].astimezone(zone)
         visits.append({
             "rabbit_id": rabbit_id,
             "start_at": local_start.isoformat(),
