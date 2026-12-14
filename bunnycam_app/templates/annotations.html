@@ -30,7 +30,8 @@
     .filter-fields { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%, 9rem),1fr)); gap:.55rem; }
     .filter-group label { display:grid; gap:.3rem; margin:0; font-size:.88rem; }
     .filter-group input,.filter-group select { width:100%; min-width:0; font:inherit; border:1px solid var(--border); border-radius:8px; padding:.45rem .55rem; color:var(--text); background:var(--input); }
-    .camera-picker { display:flex; flex-wrap:wrap; align-items:center; gap:.45rem; margin:0; }
+    .queue-actions { flex:1 1 32rem; }
+    .camera-picker { display:flex; flex-wrap:wrap; align-items:center; gap:.45rem; margin:0 0 0 auto; }
     .filter-footer { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.65rem; margin-top:.85rem; }
     .capture-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(240px,1fr)); gap:1rem; }
     .dataset-stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:.65rem; margin:.9rem 0; }
@@ -68,7 +69,7 @@
     <section class="panel">
       <div class="filters">
         <div><h2>Annotation queue</h2><p class="muted">Label visible rabbits or save an empty frame as a negative example. Frames retain their camera identity.</p></div>
-        <div class="actions">
+        <div class="actions queue-actions">
           {% for camera in cameras %}
             {% if annotated_counts.get(camera.device_id, 0) >= 2 %}
               <a class="button-link" href="/datasets/export?device={{ camera.device_id }}">Export {{ camera.label }} dataset</a>
