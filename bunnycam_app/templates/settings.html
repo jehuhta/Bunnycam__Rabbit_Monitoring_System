@@ -23,6 +23,10 @@
     .settings-box { border:1px solid var(--border); border-radius:10px; padding:.9rem; background:var(--soft); }
     .settings-box h3 { margin-bottom:.45rem; }
     label { display:flex; align-items:center; flex-wrap:wrap; gap:.5rem; margin:.6rem 0; }
+    .camera-setting { display:grid; grid-template-columns:minmax(0, 10.5rem) minmax(0, 8rem) auto; gap:.5rem; }
+    .camera-setting input { width:100%; min-width:0; }
+    .camera-setting-toggle { display:grid; grid-template-columns:minmax(0, 10.5rem) auto; justify-content:start; }
+    .camera-setting-toggle input { justify-self:start; margin-inline:0; }
     input,select { color:var(--text); background:var(--input); font:inherit; border:1px solid var(--border); border-radius:7px; padding:.4rem .5rem; }
     input[type="number"] { width:100px; } input[type="text"] { width:min(220px,100%); }
     input[type="color"] { width:3.2rem; height:2.1rem; padding:.18rem; cursor:pointer; }
@@ -149,13 +153,13 @@
           <section class="settings-box" data-profile="{{ camera.device_id }}">
             <h3>{{ camera.label }}</h3>
             <label>Box name <input type="text" data-label value="{{ camera.label }}" maxlength="40"></label>
-            <label><input type="checkbox" data-quiet {% if profile.quiet_enabled %}checked{% endif %}> Quiet hours enabled</label>
-            <label>Quiet from <input type="time" data-start value="{{ profile.quiet_start }}"></label>
-            <label>Quiet until <input type="time" data-end value="{{ profile.quiet_end }}"></label>
-            <label>Brief visit: up to <input type="number" data-brief-seconds min="1" max="3600" value="{{ profile.brief_visit_seconds }}"> sec</label>
-            <label>Extended visit: from <input type="number" data-extended-seconds min="2" max="7200" value="{{ profile.extended_visit_seconds }}"> sec</label>
-            <label><input type="checkbox" data-overstay-enabled {% if profile.overstay_enabled %}checked{% endif %}> Enable overstay warnings</label>
-            <label>Overstay after <input type="number" data-overstay-seconds min="3" max="14400" value="{{ profile.overstay_visit_seconds }}"> sec</label>
+            <label class="camera-setting-toggle"><span>Quiet hours enabled</span><input type="checkbox" data-quiet {% if profile.quiet_enabled %}checked{% endif %}></label>
+            <label class="camera-setting"><span>Quiet from</span> <input type="time" data-start value="{{ profile.quiet_start }}"></label>
+            <label class="camera-setting"><span>Quiet until</span> <input type="time" data-end value="{{ profile.quiet_end }}"></label>
+            <label class="camera-setting"><span>Brief visit: up to</span> <input type="number" data-brief-seconds min="1" max="3600" value="{{ profile.brief_visit_seconds }}"> <span>sec</span></label>
+            <label class="camera-setting"><span>Extended visit: from</span> <input type="number" data-extended-seconds min="2" max="7200" value="{{ profile.extended_visit_seconds }}"> <span>sec</span></label>
+            <label class="camera-setting-toggle"><span>Enable overstay warnings</span><input type="checkbox" data-overstay-enabled {% if profile.overstay_enabled %}checked{% endif %}></label>
+            <label class="camera-setting"><span>Overstay after</span> <input type="number" data-overstay-seconds min="3" max="14400" value="{{ profile.overstay_visit_seconds }}"> <span>sec</span></label>
             <p class="muted">Visit labels and overstay warnings become active when detection is connected.</p>
           </section>
           {% endfor %}
