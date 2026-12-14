@@ -14,7 +14,7 @@ from ultralytics import YOLO
 
 DATA = Path(os.environ["BUNNYCAM_DATA_DIR"])
 CHECKPOINT = Path(__file__).with_name("pilot_weights") / "Model 0.01-Prototype_Train15.pt"
-HEARTBEAT = DATA / "pilot-detector.json"
+HEARTBEAT = Path(os.environ.get("XDG_RUNTIME_DIR") or DATA) / "bunnycam-pilot-detector.json"
 SIGHTING_CONFIDENCE = 0.35
 DIAGNOSTIC_CONFIDENCE = 0.05
 

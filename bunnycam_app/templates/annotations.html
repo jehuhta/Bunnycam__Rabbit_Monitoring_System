@@ -40,6 +40,7 @@
       justify-content:start;
     }
     .filter-footer { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.65rem; margin-top:.85rem; }
+    .queue-pagination { display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:.8rem; margin:.9rem 0; }
     .capture-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(240px,1fr)); gap:1rem; }
     .dataset-stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:.65rem; margin:.9rem 0; }
     .dataset-stat { padding:.75rem; border:1px solid var(--border); border-radius:10px; background:var(--soft); }
@@ -218,9 +219,9 @@
             <span class="pill label-count dippi" title="Dippi labels" aria-label="Dippi labels: {{ capture.dippi_count }}">{{ capture.dippi_count }}</span>
           </div>
           <div class="actions">
-            <a class="button-link secondary" href="/annotate/{{ capture.id }}?state={{ state }}{% if device %}&amp;device={{ device|urlencode }}{% endif %}{% if time_query %}&amp;{{ time_query }}{% endif %}">{% if capture.annotated %}Edit labels{% else %}Annotate{% endif %}</a>
-            <form data-frame-review method="post" action="/images/captures/{{ capture.id }}/review?state=keep&amp;return_state={{ state }}{% if device %}&amp;device={{ device|urlencode }}{% endif %}{% if time_query %}&amp;{{ time_query }}{% endif %}"><button type="submit">Keep</button></form>
-            <form class="discard-action" data-frame-review method="post" action="/images/captures/{{ capture.id }}/review?state=discard&amp;return_state={{ state }}{% if device %}&amp;device={{ device|urlencode }}{% endif %}{% if time_query %}&amp;{{ time_query }}{% endif %}"><button class="discard-icon" type="submit" aria-label="Discard" title="Discard">
+            <a class="button-link secondary" href="/annotate/{{ capture.id }}?state={{ state }}{% if device %}&amp;device={{ device|urlencode }}{% endif %}{% if time_query %}&amp;{{ time_query }}{% endif %}{% if page > 1 %}&amp;page={{ page }}{% endif %}">{% if capture.annotated %}Edit labels{% else %}Annotate{% endif %}</a>
+            <form data-frame-review method="post" action="/images/captures/{{ capture.id }}/review?state=keep&amp;return_state={{ state }}{% if device %}&amp;device={{ device|urlencode }}{% endif %}{% if time_query %}&amp;{{ time_query }}{% endif %}{% if page > 1 %}&amp;page={{ page }}{% endif %}"><button type="submit">Keep</button></form>
+            <form class="discard-action" data-frame-review method="post" action="/images/captures/{{ capture.id }}/review?state=discard&amp;return_state={{ state }}{% if device %}&amp;device={{ device|urlencode }}{% endif %}{% if time_query %}&amp;{{ time_query }}{% endif %}{% if page > 1 %}&amp;page={{ page }}{% endif %}"><button class="discard-icon" type="submit" aria-label="Discard" title="Discard">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
                   stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <path d="M3 6h18M9 6V3h6v3m4 0-1 14H6L5 6m5 4v6m4-6v6"/>
@@ -232,6 +233,11 @@
         {% endfor %}
       </div>
       {% else %}<section class="empty"><h2>No frames in this view</h2><p>As camera images arrive, they’ll appear here for review and labeling.</p></section>{% endif %}
+      <nav class="queue-pagination" aria-label="Queue pages">
+        {% if page > 1 %}<a href="/annotations?{{ page_query }}&amp;page={{ page - 1 }}">← Previous</a>{% endif %}
+        {% if page_count > 1 %}<span class="muted">Page {{ page }} of {{ page_count }}</span>{% endif %}
+        {% if page < page_count %}<a href="/annotations?{{ page_query }}&amp;page={{ page + 1 }}">Next →</a>{% endif %}
+      </nav>
     </section>
   </main>
   <footer>YOLO exports are separate for each camera. This page refreshes periodically while new frames are collected.</footer>
@@ -283,6 +289,7 @@
         if (!updatedBalance) throw new Error('Queue response could not be read');
         document.querySelector('[aria-label="Dataset balance"]').replaceWith(updatedBalance);
         document.querySelector('.subnav').replaceWith(updated.querySelector('.subnav'));
+        document.querySelector('.queue-pagination').replaceWith(updated.querySelector('.queue-pagination'));
         document.querySelector('#queue-confidence-threshold').replaceChildren(
           ...(updated.querySelector('#queue-confidence-threshold')?.childNodes || [])
         );
@@ -299,7 +306,13 @@
           if (anchor) window.scrollBy(0, anchor.getBoundingClientRect().top - before);
           if (!captureGrid.childElementCount) {
             const empty = updated.querySelector('.empty');
-            if (empty) captureGrid.replaceWith(empty);
+            const updatedGrid = updated.querySelector('.capture-grid');
+            if (updatedGrid) {
+              captureGrid.replaceChildren(...updatedGrid.children);
+              history.replaceState(null, '', response.url);
+            } else if (empty) {
+              captureGrid.replaceWith(empty);
+            }
           }
         }
       } catch (_) {
@@ -309,7 +322,10 @@
         reviewPending = false;
       }
     });
-    setInterval(() => { if (!reviewPending) location.reload(); }, 30000);
+    setInterval(() => {
+      if (!reviewPending && !document.hidden && window.scrollY < 10 &&
+          !document.activeElement?.closest('#annotation-filters, [form="annotation-filters"]')) location.reload();
+    }, 30000);
   </script>
 </body>
 </html>

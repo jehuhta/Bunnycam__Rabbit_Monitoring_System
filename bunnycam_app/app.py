@@ -31,6 +31,7 @@ DATA_DIR = Path(os.environ.get("BUNNYCAM_DATA_DIR", BASE_DIR / "data")).expandus
 IMAGE_DIR = DATA_DIR / "images"
 MODEL_DIR = DATA_DIR / "models"
 DB_PATH = DATA_DIR / "bunnycam.sqlite3"
+PILOT_HEARTBEAT = Path(os.environ.get("XDG_RUNTIME_DIR") or DATA_DIR) / "bunnycam-pilot-detector.json"
 MAX_IMAGE_BYTES = 10 * 1024 * 1024
 MAX_MODEL_BYTES = 1024 * 1024 * 1024
 ID_PATTERN = re.compile(r"[^A-Za-z0-9_-]")
@@ -84,13 +85,16 @@ async def retention_worker() -> None:
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    task = asyncio.create_task(retention_worker())
-    try:
-        yield
-    finally:
-        task.cancel()
-        with suppress(asyncio.CancelledError):
-            await task
+    # Keep one idle connection open so short requests do not trigger a last-close checkpoint.
+    with closing(connect_db()) as wal_anchor:
+        wal_anchor.execute("SELECT 1 FROM sqlite_master LIMIT 1").fetchone()
+        task = asyncio.create_task(retention_worker())
+        try:
+            yield
+        finally:
+            task.cancel()
+            with suppress(asyncio.CancelledError):
+                await task
 
 
 app = FastAPI(title="Bunnycam Dataset Builder", lifespan=lifespan)
@@ -631,6 +635,7 @@ def annotation_queue(
     request: Request,
     state: str = Query(default="all", pattern="^(all|new|keep|discard)$"),
     device: str = Query(default="", max_length=100),
+    page: int = Query(default=1, ge=1),
 ):
     time_filters = capture_filters(request)
     conditions, params = capture_filter_conditions(time_filters)
@@ -641,13 +646,12 @@ def annotation_queue(
         conditions.append("device_id = ?")
         params.append(device)
     where_sql = f" WHERE {' AND '.join(conditions)}" if conditions else ""
-    sql = f"SELECT * FROM captures{where_sql} ORDER BY received_at DESC, id DESC LIMIT 1000"
+    sql = f"SELECT * FROM captures{where_sql} ORDER BY received_at DESC, id DESC LIMIT ? OFFSET ?"
 
     settings = get_settings()
     zone = ZoneInfo(settings["timezone"])
     with closing(connect_db()) as db:
         db.create_function("capture_local_minute", 1, lambda value: local_capture_minute(value, zone), deterministic=True)
-        captures = db.execute(sql, params).fetchall()
         count_conditions, count_params = capture_filter_conditions(time_filters)
         if device:
             count_conditions.append("device_id = ?")
@@ -661,6 +665,11 @@ def annotation_queue(
                 count_params,
             ).fetchall()
         }
+        page_size = 60
+        total = sum(counts.values()) if state == "all" else counts.get(state, 0)
+        page_count = max(1, (total + page_size - 1) // page_size)
+        page = min(page, page_count)
+        captures = db.execute(sql, (*params, page_size, (page - 1) * page_size)).fetchall()
         annotated_counts = {
             row["device_id"]: row["count"]
             for row in db.execute(
@@ -719,11 +728,19 @@ def annotation_queue(
 
     cameras = camera_status(settings)
 
+    page_filters = {"state": state, **time_filters}
+    if device:
+        page_filters["device"] = device
+    page_query = urlencode(page_filters)
+
     return templates.TemplateResponse(
         request=request,
         name="annotations.html",
         context={
             "captures": captures,
+            "page": page,
+            "page_count": page_count,
+            "page_query": page_query,
             "state": state,
             "device": device,
             "counts": {key: counts.get(key, 0) for key in ("new", "keep", "discard")},
@@ -745,6 +762,7 @@ def annotate_page(
     capture_id: str,
     state: str = Query(default="all", pattern="^(all|new|keep|discard)$"),
     device: str = Query(default="", max_length=100),
+    page: int = Query(default=1, ge=1),
 ):
     capture = capture_row(capture_id)
     settings = get_settings()
@@ -762,7 +780,7 @@ def annotate_page(
         db.create_function("capture_local_minute", 1, lambda value: local_capture_minute(value, zone), deterministic=True)
         ids = [
             row["id"] for row in db.execute(
-                f"SELECT id FROM captures{where_sql} ORDER BY received_at DESC, id DESC LIMIT 1000", params
+                f"SELECT id FROM captures{where_sql} ORDER BY received_at DESC, id DESC", params
             )
         ]
         if capture_id not in ids:
@@ -789,6 +807,8 @@ def annotate_page(
     query = {"state": state, **filters}
     if device:
         query["device"] = device
+    if page > 1:
+        query["page"] = page
     query_string = urlencode(query)
     queue_url = f"/annotations?{query_string}"
 
@@ -1223,7 +1243,7 @@ async def save_settings(request: Request):
 
 def pilot_detector_status() -> dict:
     try:
-        heartbeat = json.loads((DATA_DIR / "pilot-detector.json").read_text())
+        heartbeat = json.loads(PILOT_HEARTBEAT.read_text())
         age = datetime.now(timezone.utc).timestamp() - heartbeat["updated"]
         if heartbeat["active"] is True and 0 <= age < 45:
             return heartbeat
@@ -1446,6 +1466,7 @@ def review(
     state: str = Query(pattern="^(keep|discard)$"),
     return_state: str = Query(default="all", pattern="^(all|new|keep|discard)$"),
     device: str = Query(default="", max_length=100),
+    page: int = Query(default=1, ge=1),
 ):
     time_filters = capture_filters(request)
     with closing(connect_db()) as db:
@@ -1463,6 +1484,8 @@ def review(
     return_query = {"state": return_state, **time_filters}
     if device:
         return_query["device"] = device
+    if page > 1:
+        return_query["page"] = page
     return RedirectResponse(url=f"/annotations?{urlencode(return_query)}", status_code=303)
 
 
