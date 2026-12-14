@@ -7,16 +7,7 @@
   <script>
     try { const t=localStorage.getItem('bunnycam-theme'); if(['light','dark','mauve'].includes(t)) document.documentElement.dataset.theme=t; } catch (_) {}
   </script>
-  <script>
-    try {
-      if (sessionStorage.getItem('bunnycam-queue-review-scroll')) {
-        document.documentElement.dataset.restoringReview = '';
-        setTimeout(() => { delete document.documentElement.dataset.restoringReview; }, 1000);
-      }
-    } catch (_) {}
-  </script>
   <style>
-    html[data-restoring-review] body { visibility:hidden; }
     :root { color-scheme:light; --page:#f3f5f2; --text:#202820; --panel:#fff; --border:#dfe5dc; --muted:#657066; --soft:#f5f7f4; --soft2:#edf1eb; --accent:#28663f; --accent-text:#fff; --link:#285f3b; --accent-soft:#e8f1e8; --secondary:#e4e9e4; --secondary-border:#879487; --input:#fff; --pill:#ccd5ca; --positive:#17663a; --positive-bg:#e7f5eb; --negative:#9b3024; --negative-bg:#fff0ed; --preview:#172019; font:15px/1.5 system-ui,sans-serif; background:var(--page); color:var(--text); }
     :root[data-theme="dark"] { color-scheme:dark; --page:#17191f; --text:#e5e7ee; --panel:#22252d; --border:#353944; --muted:#a2a8b5; --soft:#292d36; --soft2:#252a33; --accent:#3f8f5a; --accent-text:#fff; --link:#a7deb5; --accent-soft:#26392d; --secondary:#515966; --secondary-border:#737b88; --input:#191c23; --pill:#414753; --positive:#a7e4b7; --positive-bg:#243b2c; --negative:#ffb4a8; --negative-bg:#472a2a; --preview:#12151a; }
     :root[data-theme="mauve"] { color-scheme:dark; --page:#1e1e2e; --text:#cdd6f4; --panel:#181825; --border:#45475a; --muted:#a6adc8; --soft:#313244; --soft2:#242436; --accent:#cba6f7; --accent-text:#1e1e2e; --link:#cba6f7; --accent-soft:#313244; --secondary:#585b70; --secondary-border:#7d8098; --input:#1e1e2e; --pill:#585b70; --positive:#a6e3a1; --positive-bg:#26382d; --negative:#f38ba8; --negative-bg:#452a38; --preview:#11111b; }
@@ -57,6 +48,8 @@
     .queue-preview svg { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
     .queue-preview text { paint-order:stroke; stroke:#181825; stroke-width:4px; stroke-linejoin:round; font-weight:700; }
     .capture-grid[data-hide-model-boxes] .queue-preview svg { display:none; }
+    .capture { position:relative; }
+    [data-review-message]:not(:empty) { position:absolute; right:.4rem; top:.4rem; padding:.2rem .4rem; border-radius:6px; background:var(--panel); }
     .meta { font-size:.88rem; margin:.4rem 0; overflow-wrap:anywhere; }
     .badges { display:flex; align-items:center; gap:.4rem; margin:.4rem 0; }
     .pill { display:inline-flex; align-items:center; justify-content:center; min-height:1.55rem; border:1px solid var(--pill); border-radius:99px; padding:.12rem .5rem; font-size:.8rem; }
@@ -204,6 +197,7 @@
             <form data-frame-review method="post" action="/images/captures/{{ capture.id }}/review?state=keep&amp;return_state={{ state }}{% if device %}&amp;device={{ device|urlencode }}{% endif %}{% if time_query %}&amp;{{ time_query }}{% endif %}"><button type="submit">Keep</button></form>
             <form data-frame-review method="post" action="/images/captures/{{ capture.id }}/review?state=discard&amp;return_state={{ state }}{% if device %}&amp;device={{ device|urlencode }}{% endif %}{% if time_query %}&amp;{{ time_query }}{% endif %}"><button class="secondary" type="submit">Discard</button></form>
           </div>
+          <span class="meta" data-review-message role="status"></span>
         </article>
         {% endfor %}
       </div>
@@ -236,34 +230,53 @@
     const themeSelect=document.querySelector('#theme-select');
     themeSelect.value=document.documentElement.dataset.theme||'mauve';
     themeSelect.addEventListener('change',()=>{document.documentElement.dataset.theme=themeSelect.value;try{localStorage.setItem('bunnycam-theme',themeSelect.value)}catch(_){}});
-    const reviewScrollKey = 'bunnycam-queue-review-scroll';
-    captureGrid?.addEventListener('submit', event => {
-      if (!event.target.matches('[data-frame-review]')) return;
-      const card = event.target.closest('[data-capture-id]');
+    let reviewPending = false;
+    captureGrid?.addEventListener('submit', async event => {
+      const form = event.target;
+      if (!form.matches('[data-frame-review]')) return;
+      event.preventDefault();
+      if (reviewPending) return;
+
+      reviewPending = true;
+      const card = form.closest('[data-capture-id]');
+      const buttons = card.querySelectorAll('[data-frame-review] button');
+      const message = card.querySelector('[data-review-message]');
+      buttons.forEach(button => { button.disabled = true; });
+      message.textContent = 'Saving…';
       try {
-        sessionStorage.setItem(reviewScrollKey, JSON.stringify({
-          id: card.dataset.captureId,
-          nextId: card.nextElementSibling?.dataset.captureId,
-          top: card.getBoundingClientRect().top,
-          scrollY: window.scrollY,
-        }));
-      } catch (_) {}
-    });
-    try {
-      const saved = JSON.parse(sessionStorage.getItem(reviewScrollKey));
-      sessionStorage.removeItem(reviewScrollKey);
-      if (saved) {
-        const findCard = id => id && captureGrid?.querySelector(`[data-capture-id="${CSS.escape(id)}"]`);
-        const anchor = findCard(saved.id) || findCard(saved.nextId);
-        const position = anchor ? window.scrollY + anchor.getBoundingClientRect().top - saved.top : saved.scrollY;
-        window.scrollTo(0, position);
+        const response = await fetch(form.action, {method: 'POST'});
+        if (!response.ok) throw new Error('Review request failed');
+        const responseTemplate = document.createElement('template');
+        responseTemplate.innerHTML = await response.text();
+        const updated = responseTemplate.content;
+        const updatedBalance = updated.querySelector('[aria-label="Dataset balance"]');
+        if (!updatedBalance) throw new Error('Queue response could not be read');
+        document.querySelector('[aria-label="Dataset balance"]').replaceWith(updatedBalance);
+        document.querySelector('.subnav').replaceWith(updated.querySelector('.subnav'));
+
+        const selector = `[data-capture-id="${CSS.escape(card.dataset.captureId)}"]`;
+        const updatedCard = updated.querySelector(selector);
+        if (updatedCard) {
+          card.querySelector('.badges').replaceWith(updatedCard.querySelector('.badges'));
+          message.textContent = '';
+        } else {
+          const anchor = card.nextElementSibling || card.previousElementSibling;
+          const before = anchor?.getBoundingClientRect().top;
+          card.remove();
+          if (anchor) window.scrollBy(0, anchor.getBoundingClientRect().top - before);
+          if (!captureGrid.childElementCount) {
+            const empty = updated.querySelector('.empty');
+            if (empty) captureGrid.replaceWith(empty);
+          }
+        }
+      } catch (_) {
+        message.textContent = 'Could not refresh this review. Try again.';
+      } finally {
+        buttons.forEach(button => { button.disabled = false; });
+        reviewPending = false;
       }
-    } catch (_) {
-      // The queue still works if browser storage is unavailable.
-    } finally {
-      delete document.documentElement.dataset.restoringReview;
-    }
-    setInterval(()=>location.reload(),30000);
+    });
+    setInterval(() => { if (!reviewPending) location.reload(); }, 30000);
   </script>
 </body>
 </html>
