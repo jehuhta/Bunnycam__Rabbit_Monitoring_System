@@ -23,7 +23,7 @@
     button.secondary,.button-link.secondary { background:var(--secondary); color:var(--text); border:1px solid var(--secondary-border); }
     .panel { background:var(--panel); border:1px solid var(--border); border-radius:14px; padding:1rem; margin:1rem 0; }
     .subnav { margin:1.1rem 0; } .subnav a { font-size:.92rem; }
-    .camera-filter { display:flex; align-items:center; gap:.6rem; margin:.8rem 0; }
+    .camera-filter { display:flex; flex-wrap:wrap; align-items:center; gap:.6rem; margin:.8rem 0; }
     .camera-filter label { margin:0; font-weight:600; }
     .capture-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(240px,1fr)); gap:1rem; }
     .dataset-stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:.65rem; margin:.9rem 0; }
@@ -74,13 +74,15 @@
       <form class="camera-filter" method="get" action="/annotations">
         <input type="hidden" name="state" value="{{ state }}">
         <label for="camera-filter">Camera</label>
-        <select id="camera-filter" name="device" onchange="this.form.submit()">
+        <select id="camera-filter" name="device">
           <option value="" {% if not device %}selected{% endif %}>All cameras</option>
           {% for camera in cameras %}
           <option value="{{ camera.device_id }}" {% if device == camera.device_id %}selected{% endif %}>{{ camera.label }}</option>
           {% endfor %}
         </select>
-        <noscript><button type="submit">Filter</button></noscript>
+        <label>From (UTC) <input type="datetime-local" name="from_time" value="{{ time_filters.get('from_time', '') }}"></label>
+        <label>Through (UTC) <input type="datetime-local" name="to_time" value="{{ time_filters.get('to_time', '') }}"></label>
+        <button type="submit">Apply filters</button>
       </form>
       <section aria-label="Kept dataset balance">
         <h3>Kept dataset balance {% if device %}· {{ settings.camera_labels.get(device, device) }}{% else %}· both boxes{% endif %}</h3>
@@ -94,10 +96,10 @@
         <p class="meta stats-note">Frames with both rabbits count in both rabbit totals; negative frames have no boxes.</p>
       </section>
       <nav class="subnav" aria-label="Review state">
-        <a href="/annotations?state=all{% if device %}&amp;device={{ device|urlencode }}{% endif %}" {% if state == 'all' %}aria-current="page"{% endif %}>All ({{ counts.new + counts.keep + counts.discard }})</a>
-        <a href="/annotations?state=new{% if device %}&amp;device={{ device|urlencode }}{% endif %}" {% if state == 'new' %}aria-current="page"{% endif %}>New ({{ counts.new }})</a>
-        <a href="/annotations?state=keep{% if device %}&amp;device={{ device|urlencode }}{% endif %}" {% if state == 'keep' %}aria-current="page"{% endif %}>Keep ({{ counts.keep }})</a>
-        <a href="/annotations?state=discard{% if device %}&amp;device={{ device|urlencode }}{% endif %}" {% if state == 'discard' %}aria-current="page"{% endif %}>Discard ({{ counts.discard }})</a>
+        <a href="/annotations?state=all{% if device %}&amp;device={{ device|urlencode }}{% endif %}{% if time_query %}&amp;{{ time_query }}{% endif %}" {% if state == 'all' %}aria-current="page"{% endif %}>All ({{ counts.new + counts.keep + counts.discard }})</a>
+        <a href="/annotations?state=new{% if device %}&amp;device={{ device|urlencode }}{% endif %}{% if time_query %}&amp;{{ time_query }}{% endif %}" {% if state == 'new' %}aria-current="page"{% endif %}>New ({{ counts.new }})</a>
+        <a href="/annotations?state=keep{% if device %}&amp;device={{ device|urlencode }}{% endif %}{% if time_query %}&amp;{{ time_query }}{% endif %}" {% if state == 'keep' %}aria-current="page"{% endif %}>Keep ({{ counts.keep }})</a>
+        <a href="/annotations?state=discard{% if device %}&amp;device={{ device|urlencode }}{% endif %}{% if time_query %}&amp;{{ time_query }}{% endif %}" {% if state == 'discard' %}aria-current="page"{% endif %}>Discard ({{ counts.discard }})</a>
       </nav>
       {% if captures %}
       <div class="capture-grid">
@@ -112,9 +114,9 @@
             <span class="pill label-count dippi" title="Dippi labels" aria-label="Dippi labels: {{ capture.dippi_count }}">{{ capture.dippi_count }}</span>
           </div>
           <div class="actions">
-            <a class="button-link secondary" href="/annotate/{{ capture.id }}?state={{ state }}{% if device %}&amp;device={{ device|urlencode }}{% endif %}">{% if capture.annotated %}Edit labels{% else %}Annotate{% endif %}</a>
-            <form method="post" action="/images/captures/{{ capture.id }}/review?state=keep&amp;return_state={{ state }}{% if device %}&amp;device={{ device|urlencode }}{% endif %}"><button type="submit">Keep</button></form>
-            <form method="post" action="/images/captures/{{ capture.id }}/review?state=discard&amp;return_state={{ state }}{% if device %}&amp;device={{ device|urlencode }}{% endif %}"><button class="secondary" type="submit">Discard</button></form>
+            <a class="button-link secondary" href="/annotate/{{ capture.id }}?state={{ state }}{% if device %}&amp;device={{ device|urlencode }}{% endif %}{% if time_query %}&amp;{{ time_query }}{% endif %}">{% if capture.annotated %}Edit labels{% else %}Annotate{% endif %}</a>
+            <form method="post" action="/images/captures/{{ capture.id }}/review?state=keep&amp;return_state={{ state }}{% if device %}&amp;device={{ device|urlencode }}{% endif %}{% if time_query %}&amp;{{ time_query }}{% endif %}"><button type="submit">Keep</button></form>
+            <form method="post" action="/images/captures/{{ capture.id }}/review?state=discard&amp;return_state={{ state }}{% if device %}&amp;device={{ device|urlencode }}{% endif %}{% if time_query %}&amp;{{ time_query }}{% endif %}"><button class="secondary" type="submit">Discard</button></form>
           </div>
         </article>
         {% endfor %}

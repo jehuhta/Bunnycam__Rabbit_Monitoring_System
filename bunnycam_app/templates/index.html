@@ -60,6 +60,8 @@
     .sighting-legend { display:flex; align-items:center; gap:1.2rem; flex-wrap:wrap; margin:.6rem 0; }
     .legend-item { display:flex; align-items:center; gap:.45rem; }
     .legend-icon { width:34px; height:34px; border-radius:50%; overflow:hidden; border:2px solid var(--border); background:var(--soft2); }
+    #aune-marker { border-color:#f38ba8; }
+    #dippi-marker { border-color:#89b4fa; }
     .chart-note { min-height:1.4rem; }
     .camera-card { overflow:hidden; }
     .camera-title { display:flex; align-items:center; justify-content:space-between; gap:.6rem; }
@@ -166,11 +168,25 @@
       </div>
       <div class="sighting-legend" aria-label="Chart legend">
         <span class="legend-item">
-          <svg class="legend-icon" viewBox="320 355 210 190" role="img" aria-label="Aune, brown rabbit"><image href="/assets/rabbit-illustrations.png" width="1440" height="1600" /></svg>
+          <svg id="aune-marker" class="legend-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Aune, brown rabbit">
+            <rect width="64" height="64" fill="white"/>
+            <ellipse cx="22" cy="21" rx="6" ry="15" fill="#c99566" transform="rotate(-20 22 21)"/>
+            <ellipse cx="37" cy="20" rx="5" ry="15" fill="#d5a477" transform="rotate(5 37 20)"/>
+            <circle cx="32" cy="40" r="16" fill="#c99566"/>
+            <circle cx="39" cy="39" r="2" fill="#30272a"/>
+            <ellipse cx="49" cy="44" rx="5" ry="3.5" fill="#ecc0b6"/>
+          </svg>
           <span>Aune</span>
         </span>
         <span class="legend-item">
-          <svg class="legend-icon" viewBox="215 419 105 93" role="img" aria-label="Dippi, gray rabbit"><image href="/assets/rabbit-illustrations.png" width="1440" height="1600" /></svg>
+          <svg id="dippi-marker" class="legend-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Dippi, gray rabbit">
+            <rect width="64" height="64" fill="white"/>
+            <ellipse cx="22" cy="21" rx="6" ry="15" fill="#a1a4b8" transform="rotate(-20 22 21)"/>
+            <ellipse cx="37" cy="20" rx="5" ry="15" fill="#b7bacd" transform="rotate(5 37 20)"/>
+            <circle cx="32" cy="40" r="16" fill="#a1a4b8"/>
+            <circle cx="39" cy="39" r="2" fill="#30272a"/>
+            <ellipse cx="49" cy="44" rx="5" ry="3.5" fill="#ecc0b6"/>
+          </svg>
           <span>Dippi</span>
         </span>
       </div>
@@ -192,7 +208,14 @@
     const sightingCanvas=document.querySelector('#sightings-chart');
     const sightingCtx=sightingCanvas.getContext('2d');
     const chartNote=document.querySelector('#sightings-chart-note');
-    const rabbitArt=new Image();rabbitArt.src='/assets/rabbit-illustrations.png';
+    const rabbitMarkers = {};
+    for (const [rabbit, border] of Object.entries({aune:'#f38ba8', dippi:'#89b4fa'})) {
+      const svg = document.querySelector(`#${rabbit}-marker`);
+      const art = new Image();
+      art.addEventListener('load', drawSightingsChart);
+      art.src = 'data:image/svg+xml,' + encodeURIComponent(new XMLSerializer().serializeToString(svg));
+      rabbitMarkers[rabbit] = {art, border};
+    }
     let sightingVisits=[];
     const xLimitSelect=document.querySelector('#sightings-x-limit');
     let xAxisLimitHours=24;
@@ -206,7 +229,6 @@
       try{localStorage.setItem('bunnycam-sightings-x-limit',String(xAxisLimitHours))}catch(_){}
       drawSightingsChart();
     });
-    const rabbitCrops={aune:{x:320,y:355,w:210,h:190},dippi:{x:215,y:419,w:105,h:93}};
     function formatVisitDuration(seconds){
       if(seconds<60)return `${seconds}s`;
       const minutes=Math.floor(seconds/60),remaining=seconds%60;
@@ -221,7 +243,7 @@
       const style=getComputedStyle(document.documentElement);
       const muted=style.getPropertyValue('--muted').trim(),grid=style.getPropertyValue('--border').trim();
       sightingCtx.clearRect(0,0,width,height);
-      const plot={left:66,right:width-20,top:18,bottom:height-50};
+      const plot={left:66,right:width-30,top:18,bottom:height-50};
       const plotWidth=plot.right-plot.left,plotHeight=plot.bottom-plot.top;
       const maxDuration=Math.max(0,...sightingVisits.map(visit=>visit.duration_seconds));
       const maxMinutes=Math.max(5,Math.ceil(maxDuration/60/5)*5);
@@ -240,16 +262,17 @@
         sightingCtx.strokeStyle=grid;sightingCtx.beginPath();sightingCtx.moveTo(x,plot.top);sightingCtx.lineTo(x,plot.bottom);sightingCtx.stroke();
         sightingCtx.fillStyle=muted;sightingCtx.fillText(`${hour} hrs`,x,plot.bottom+10);
       }
-      if(rabbitArt.complete&&rabbitArt.naturalWidth){
+      {
         sightingVisits.filter(visit=>visit.time_minutes<=xAxisLimitHours*60).forEach(visit=>{
-          const crop=rabbitCrops[visit.rabbit_id];if(!crop)return;
+          const marker = rabbitMarkers[visit.rabbit_id];
+          if (!marker?.art.naturalWidth) return;
           const x=plot.left+plotWidth*visit.time_minutes/(xAxisLimitHours*60);
           const y=plot.bottom-plotHeight*Math.min(visit.duration_seconds/60,maxMinutes)/maxMinutes;
-          const icon=visit.rabbit_id==='aune'?26:23;
-          sightingCtx.save();sightingCtx.beginPath();sightingCtx.arc(x,y,icon/2+2,0,Math.PI*2);sightingCtx.fillStyle=style.getPropertyValue('--panel').trim();sightingCtx.fill();sightingCtx.clip();
-          sightingCtx.drawImage(rabbitArt,crop.x,crop.y,crop.w,crop.h,x-icon/2,y-icon/2,icon,icon);
+          const icon = 30;
+          sightingCtx.save();sightingCtx.beginPath();sightingCtx.arc(x,y,icon/2+2,0,Math.PI*2);sightingCtx.fillStyle='white';sightingCtx.fill();sightingCtx.clip();
+          sightingCtx.drawImage(marker.art, x-icon/2, y-icon/2, icon, icon);
           sightingCtx.restore();
-          sightingCtx.strokeStyle=visit.rabbit_id==='aune'?'#b8875b':'#9ba3c1';sightingCtx.lineWidth=1.5;sightingCtx.beginPath();sightingCtx.arc(x,y,icon/2+1,0,Math.PI*2);sightingCtx.stroke();
+          sightingCtx.strokeStyle=marker.border;sightingCtx.lineWidth=1.5;sightingCtx.beginPath();sightingCtx.arc(x,y,icon/2+1,0,Math.PI*2);sightingCtx.stroke();
         });
       }
       const visibleCount=sightingVisits.filter(visit=>visit.time_minutes<=xAxisLimitHours*60).length;
@@ -258,12 +281,11 @@
     async function refreshSightings(){
       try{const response=await fetch('/api/sighting-visits',{cache:'no-store'});if(!response.ok)return;sightingVisits=(await response.json()).visits||[];drawSightingsChart()}catch(_){}
     }
-    rabbitArt.addEventListener('load',drawSightingsChart);
     window.addEventListener('resize',drawSightingsChart);
     sightingCanvas.addEventListener('pointermove',event=>{
       if(!sightingVisits.length)return;
       const rect=sightingCanvas.getBoundingClientRect(),width=rect.width,height=rect.height;
-      const plot={left:66,right:width-20,top:18,bottom:height-50};
+      const plot={left:66,right:width-30,top:18,bottom:height-50};
       const maxDuration=Math.max(0,...sightingVisits.map(visit=>visit.duration_seconds));
       const maxMinutes=Math.max(5,Math.ceil(maxDuration/60/5)*5);
       let nearest=null,distance=Infinity;

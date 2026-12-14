@@ -535,6 +535,30 @@ def settings_page(request: Request):
     )
 
 
+def capture_time_filters(request: Request) -> dict[str, str]:
+    filters = {}
+    for key in ("from_time", "to_time"):
+        value = request.query_params.get(key, "")
+        if not value:
+            continue
+        try:
+            filters[key] = datetime.strptime(value, "%Y-%m-%dT%H:%M").strftime("%Y-%m-%dT%H:%M")
+        except ValueError:
+            raise HTTPException(422, "Capture dates must include a valid date and time")
+    if filters.get("from_time", "") > filters.get("to_time", "9999"):
+        raise HTTPException(422, "From must be earlier than or equal to Through")
+    return filters
+
+
+def capture_time_conditions(filters: dict[str, str]) -> tuple[list[str], list[str]]:
+    conditions, params = [], []
+    for key, operator in (("from_time", ">="), ("to_time", "<=")):
+        if key in filters:
+            conditions.append(f"substr(received_at, 1, 16) {operator} ?")
+            params.append(filters[key])
+    return conditions, params
+
+
 @app.get("/annotations", response_class=HTMLResponse)
 @app.get("/images", response_class=HTMLResponse)
 @app.get("/images/", response_class=HTMLResponse)
@@ -543,8 +567,8 @@ def annotation_queue(
     state: str = Query(default="all", pattern="^(all|new|keep|discard)$"),
     device: str = Query(default="", max_length=100),
 ):
-    conditions = []
-    params: list[str] = []
+    time_filters = capture_time_filters(request)
+    conditions, params = capture_time_conditions(time_filters)
     if state != "all":
         conditions.append("review_state = ?")
         params.append(state)
@@ -556,8 +580,11 @@ def annotation_queue(
 
     with closing(connect_db()) as db:
         captures = db.execute(sql, params).fetchall()
-        count_filter = " WHERE device_id = ?" if device else ""
-        count_params = (device,) if device else ()
+        count_conditions, count_params = capture_time_conditions(time_filters)
+        if device:
+            count_conditions.append("device_id = ?")
+            count_params.append(device)
+        count_filter = " WHERE " + " AND ".join(count_conditions) if count_conditions else ""
         counts = {
             row["review_state"]: row["count"]
             for row in db.execute(
@@ -596,7 +623,10 @@ def annotation_queue(
         if device:
             stats_sql += " AND c.device_id = ?"
             stats_params = (device,)
-        stats_row = db.execute(stats_sql, stats_params).fetchone()
+        stats_conditions, time_params = capture_time_conditions(time_filters)
+        for condition in stats_conditions:
+            stats_sql += " AND " + condition.replace("received_at", "c.received_at")
+        stats_row = db.execute(stats_sql, (*stats_params, *time_params)).fetchone()
         dataset_stats = dict(stats_row)
         total_reviewed = dataset_stats["reviewed_keep"]
         for key in ("aune_images", "dippi_images", "empty_images"):
@@ -626,6 +656,8 @@ def annotation_queue(
             "cameras": cameras,
             "annotated_counts": annotated_counts,
             "dataset_stats": dataset_stats,
+            "time_filters": time_filters,
+            "time_query": urlencode(time_filters),
         },
     )
 
@@ -639,8 +671,8 @@ def annotate_page(
 ):
     capture = capture_row(capture_id)
     settings = get_settings()
-    conditions = []
-    params: list[str] = []
+    time_filters = capture_time_filters(request)
+    conditions, params = capture_time_conditions(time_filters)
     if state != "all":
         conditions.append("review_state = ?")
         params.append(state)
@@ -658,7 +690,7 @@ def annotate_page(
         current_index = len(image_ids) - 1
     previous_id = image_ids[current_index - 1] if current_index > 0 else None
     next_id = image_ids[current_index + 1] if current_index + 1 < len(image_ids) else None
-    query = {"state": state}
+    query = {"state": state, **time_filters}
     if device:
         query["device"] = device
     query_string = urlencode(query)
@@ -1205,6 +1237,7 @@ def review(
     return_state: str = Query(default="all", pattern="^(all|new|keep|discard)$"),
     device: str = Query(default="", max_length=100),
 ):
+    time_filters = capture_time_filters(request)
     with closing(connect_db()) as db:
         result = db.execute(
             """UPDATE captures SET review_state = ?, discarded_at =
@@ -1217,7 +1250,7 @@ def review(
         raise HTTPException(status_code=404, detail="Image not found")
     if request.url.path.startswith("/api/"):
         return Response(status_code=204)
-    return_query = {"state": return_state}
+    return_query = {"state": return_state, **time_filters}
     if device:
         return_query["device"] = device
     return RedirectResponse(url=f"/annotations?{urlencode(return_query)}", status_code=303)
