@@ -15,7 +15,7 @@ import zipfile
 from contextlib import asynccontextmanager, closing, suppress
 from datetime import datetime, time, timedelta, timezone
 from pathlib import Path
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError, available_timezones
 from urllib.parse import urlencode
 
 from fastapi import FastAPI, HTTPException, Query, Request
@@ -531,6 +531,7 @@ def settings_page(request: Request):
             "cameras": cameras,
             "storage": storage_status(settings["low_storage_percent"]),
             "models": model_entries(),
+            "timezones": sorted(available_timezones() | {"UTC", settings["timezone"]}, key=lambda name: (name != "UTC", name)),
             "active_model": active_model_name(),
             "format_bytes": format_bytes,
         },

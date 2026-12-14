@@ -98,9 +98,12 @@
       <section class="panel" aria-labelledby="timezone-title">
         <h2 id="timezone-title">Timezone</h2>
         <label>Annotations and sightings chart
-          <input type="text" id="app-timezone" value="{{ settings.timezone }}" placeholder="Europe/Helsinki" maxlength="100" required>
+          <select id="app-timezone" required>
+            {% for zone in timezones %}
+            <option value="{{ zone }}"{% if zone == settings.timezone %} selected{% endif %}>{{ zone }}</option>
+            {% endfor %}
+          </select>
         </label>
-        <p class="muted">Use a timezone name such as Europe/Helsinki or UTC.</p>
       </section>
       <section class="panel" aria-labelledby="rabbit-alerts-title">
         <h2 id="rabbit-alerts-title">Rabbit presence thresholds</h2>

@@ -23,8 +23,14 @@
     button.secondary,.button-link.secondary { background:var(--secondary); color:var(--text); border:1px solid var(--secondary-border); }
     .panel { background:var(--panel); border:1px solid var(--border); border-radius:14px; padding:1rem; margin:1rem 0; }
     .subnav { margin:1.1rem 0; } .subnav a { font-size:.92rem; }
-    .camera-filter { display:flex; flex-wrap:wrap; align-items:center; gap:.6rem; margin:.8rem 0; }
-    .camera-filter label { margin:0; font-weight:600; }
+    .camera-filter { margin:1rem 0 1.25rem; padding:.9rem; border:1px solid var(--border); border-radius:12px; background:var(--soft); }
+    .filter-groups { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%, 16rem),1fr)); gap:1rem; }
+    .filter-group { min-width:0; border:0; margin:0; padding:0; }
+    .filter-group legend { padding:0; margin-bottom:.45rem; font-weight:700; }
+    .filter-fields { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%, 9rem),1fr)); gap:.55rem; }
+    .filter-group label { display:grid; gap:.3rem; margin:0; font-size:.88rem; }
+    .filter-group input,.filter-group select { width:100%; min-width:0; font:inherit; border:1px solid var(--border); border-radius:8px; padding:.45rem .55rem; color:var(--text); background:var(--input); }
+    .filter-footer { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.65rem; margin-top:.85rem; }
     .capture-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(240px,1fr)); gap:1rem; }
     .dataset-stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:.65rem; margin:.9rem 0; }
     .dataset-stat { padding:.75rem; border:1px solid var(--border); border-radius:10px; background:var(--soft); }
@@ -73,19 +79,35 @@
       </div>
       <form class="camera-filter" method="get" action="/annotations">
         <input type="hidden" name="state" value="{{ state }}">
-        <label for="camera-filter">Camera</label>
-        <select id="camera-filter" name="device">
-          <option value="" {% if not device %}selected{% endif %}>All cameras</option>
-          {% for camera in cameras %}
-          <option value="{{ camera.device_id }}" {% if device == camera.device_id %}selected{% endif %}>{{ camera.label }}</option>
-          {% endfor %}
-        </select>
-        <label>From <input type="datetime-local" name="from_time" value="{{ time_filters.get('from_time', '') }}"></label>
-        <label>Through <input type="datetime-local" name="to_time" value="{{ time_filters.get('to_time', '') }}"></label>
-        <label>Daily from <input type="time" name="daily_from" value="{{ time_filters.get('daily_from', '') }}"></label>
-        <label>Daily through <input type="time" name="daily_through" value="{{ time_filters.get('daily_through', '') }}"></label>
-        <button type="submit">Apply filters</button>
-        <span class="muted">{{ settings.timezone }} · A daily range can cross midnight</span>
+        <div class="filter-groups">
+          <fieldset class="filter-group">
+            <legend>Camera</legend>
+            <select aria-label="Camera" name="device">
+            <option value="" {% if not device %}selected{% endif %}>All cameras</option>
+            {% for camera in cameras %}
+            <option value="{{ camera.device_id }}" {% if device == camera.device_id %}selected{% endif %}>{{ camera.label }}</option>
+            {% endfor %}
+            </select>
+          </fieldset>
+          <fieldset class="filter-group">
+            <legend>Date and time range</legend>
+            <div class="filter-fields">
+              <label>From <input type="datetime-local" name="from_time" value="{{ time_filters.get('from_time', '') }}"></label>
+              <label>Through <input type="datetime-local" name="to_time" value="{{ time_filters.get('to_time', '') }}"></label>
+            </div>
+          </fieldset>
+          <fieldset class="filter-group">
+            <legend>Daily hours</legend>
+            <div class="filter-fields">
+              <label>From <input type="time" name="daily_from" value="{{ time_filters.get('daily_from', '') }}"></label>
+              <label>Through <input type="time" name="daily_through" value="{{ time_filters.get('daily_through', '') }}"></label>
+            </div>
+          </fieldset>
+        </div>
+        <div class="filter-footer">
+          <span class="muted">{{ settings.timezone }} · Daily hours can cross midnight</span>
+          <button type="submit">Apply filters</button>
+        </div>
       </form>
       <section aria-label="Kept dataset balance">
         <h3>Kept dataset balance {% if device %}· {{ settings.camera_labels.get(device, device) }}{% else %}· both boxes{% endif %}</h3>
