@@ -65,8 +65,9 @@
     .chart-note { min-height:1.4rem; }
     .camera-card { overflow:hidden; }
     .camera-title { display:flex; align-items:center; justify-content:space-between; gap:.6rem; }
-    .camera-confidence { display:none; }
-    .dashboard[data-show-confidence] .camera-confidence { display:block; }
+{% include 'confidence-banners.css' %}
+    .camera-confidence { display:none; gap:.4rem; flex-wrap:wrap; }
+    .dashboard[data-show-confidence] .camera-confidence { display:flex; }
     .camera-preview { position:relative; margin:.55rem 0; }
     .camera-preview img { display:block; width:100%; aspect-ratio:4/3; object-fit:contain; background:var(--preview); border-radius:8px; }
     .camera-preview .placeholder { display:grid; place-items:center; aspect-ratio:4/3; background:var(--soft2); border-radius:8px; color:var(--muted); }
@@ -144,7 +145,7 @@
           <svg data-camera-overlay aria-hidden="true"></svg>
         </div>
         <p class="meta">Camera {{ camera.device_id }} · Latest upload <span data-camera-age>{{ format_age(camera.age_seconds) }}</span></p>
-        <p class="meta camera-confidence" data-camera-confidence></p>
+        <div class="meta camera-confidence" data-camera-confidence aria-label="Model confidence"></div>
       </article>
       {% endfor %}
     </section>
@@ -332,14 +333,28 @@
     });
     showCameraConfidence();
 
-    function describeConfidence(frame, active) {
-      if (!active) return 'Detector inactive';
-      if (!frame?.scores) return 'Waiting for model scores for this frame';
+    function renderConfidence(container, frame, active) {
+      if (!active || !frame?.scores) {
+        container.textContent = active ? 'Waiting for model scores for this frame' : 'Detector inactive';
+        return;
+      }
       const percent = value => `${(value * 100).toFixed(1).replace(/\.0$/, '')}%`;
       const score = rabbit => frame.scores[rabbit] == null
         ? `<${percent(frame.score_floor)}`
         : percent(frame.scores[rabbit]);
-      return `Dippi: ${score('dippi')} · Aune: ${score('aune')} · Threshold: ${percent(frame.sighting_threshold)}`;
+      const badges = [
+        ['dippi', 'Dippi', score('dippi')],
+        ['aune', 'Aune', score('aune')],
+        ['threshold', 'Threshold', percent(frame.sighting_threshold)],
+      ].map(([kind, name, value]) => {
+        const badge = document.createElement('span');
+        badge.className = `confidence-badge ${kind}`;
+        const number = document.createElement('strong');
+        number.textContent = value;
+        badge.append(name, number);
+        return badge;
+      });
+      container.replaceChildren(...badges);
     }
 
     function renderPilotOverlay(overlay, frame) {
@@ -406,7 +421,7 @@
           }
           const frame = data.pilot_frames?.[camera.device_id];
           const matchingFrame = frame?.capture_id === camera.latest_id ? frame : null;
-          card.querySelector('[data-camera-confidence]').textContent = describeConfidence(matchingFrame, pilotActive);
+          renderConfidence(card.querySelector('[data-camera-confidence]'), matchingFrame, pilotActive);
           const render = () => renderPilotOverlay(overlay,
             pilotActive && image?.complete && image.naturalWidth && frame?.capture_id === image.dataset.captureId ? frame : null);
           if (image) image.onload = render;

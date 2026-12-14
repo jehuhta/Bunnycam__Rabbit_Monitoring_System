@@ -43,8 +43,9 @@
     .dataset-stat.aune { border-color:#f38ba8; } .dataset-stat.dippi { border-color:#89b4fa; }
     .stats-note { margin:0 0 .6rem; font-size:.86rem; }
     .capture { margin:0; overflow:hidden; } .capture img { width:100%; aspect-ratio:4/3; object-fit:contain; background:var(--preview); border-radius:8px; }
-    .model-confidence { display:none; }
-    .capture-grid[data-show-confidence] .model-confidence { display:block; }
+{% include 'confidence-banners.css' %}
+    .model-confidence { display:none; gap:.4rem; flex-wrap:wrap; }
+    .capture-grid[data-show-confidence] .model-confidence { display:flex; }
     .model-options { display:flex; flex-wrap:wrap; gap:.9rem; margin:.6rem 0; }
     .queue-preview { position:relative; }
     .queue-preview img { display:block; }
@@ -181,13 +182,14 @@
           <div class="meta">{{ capture_clock(capture.received_at) }}</div>
           <div class="meta">{{ settings.camera_labels.get(capture.device_id, capture.device_id) }} · {{ capture.image_type }}</div>
           {% if overlay and overlay.scores is defined %}
-          <div class="meta model-confidence">
+          <div class="meta model-confidence" aria-label="Model confidence">
             {% for rabbit in ('dippi', 'aune') %}
-            {{ rabbit|capitalize }}:
-            {% if rabbit in overlay.scores %}{{ '%g'|format((overlay.scores[rabbit] * 100)|round(1)) }}%
-            {% else %}&lt;{{ '%g'|format((overlay.score_floor * 100)|round(1)) }}%{% endif %} ·
+            <span class="confidence-badge {{ rabbit }}">{{ rabbit|capitalize }}
+              <strong>{% if rabbit in overlay.scores %}{{ '%g'|format((overlay.scores[rabbit] * 100)|round(1)) }}%
+              {%- else %}&lt;{{ '%g'|format((overlay.score_floor * 100)|round(1)) }}%{% endif %}</strong>
+            </span>
             {% endfor %}
-            Threshold: {{ '%g'|format((overlay.sighting_threshold * 100)|round(1)) }}%
+            <span class="confidence-badge">Threshold <strong>{{ '%g'|format((overlay.sighting_threshold * 100)|round(1)) }}%</strong></span>
           </div>
           {% endif %}
           <div class="badges" aria-label="Review and label counts">

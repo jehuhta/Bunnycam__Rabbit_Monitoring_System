@@ -1,0 +1,8 @@
+    .confidence-badge {
+      display:inline-flex; align-items:baseline; gap:.3rem; padding:.2rem .55rem;
+      border:1px solid var(--border); border-radius:999px; background:var(--soft);
+      color:var(--text); font-size:.82rem; font-variant-numeric:tabular-nums; white-space:nowrap;
+    }
+    .confidence-badge strong { font-weight:700; }
+    .confidence-badge.aune { color:#1e1e2e; background:#f38ba8; border-color:#f38ba8; }
+    .confidence-badge.dippi { color:#1e1e2e; background:#89b4fa; border-color:#89b4fa; }
