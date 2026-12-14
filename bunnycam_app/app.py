@@ -20,7 +20,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError, available_timezones
 from urllib.parse import urlencode
 
 from fastapi import Body, FastAPI, HTTPException, Query, Request
-from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 from PIL import Image, UnidentifiedImageError
 from starlette.background import BackgroundTask
@@ -819,7 +819,7 @@ def annotate_page(
         raise HTTPException(404, "Image not found")
     batch = {"current": capture_id, "frames": frames, "state": state, "queue_url": queue_url}
     if request.query_params.get("frame_batch") == "1":
-        return batch
+        return JSONResponse(batch)
     return templates.TemplateResponse(
         request=request,
         name="annotate.html",
