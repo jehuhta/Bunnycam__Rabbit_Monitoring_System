@@ -921,6 +921,7 @@ def export_dataset(device: str):
                 "path: .\ntrain: images/train\nval: images/val\n"
                 "names:\n  0: Aune\n  1: Dippi\nnc: 2\ntask: detect\n",
             )
+            archive.write(BASE_DIR / "notebooks" / "train_bunnycam.ipynb", "train_bunnycam.ipynb")
             empty_count = sum(not labels_by_capture.get(capture["id"]) for capture in captures)
             archive.writestr(
                 "README.txt",
@@ -929,7 +930,8 @@ def export_dataset(device: str):
                 f"Frames with no rabbit boxes (negative examples): {empty_count}.\n"
                 "Class IDs: 0 = Aune, 1 = Dippi. Empty label files are intentional negative examples.\n"
                 "The split is deterministic by image ID; review it for near-duplicate frames before training.\n\n"
-                "Unzip this archive, then train with Ultralytics from the extracted directory, for example:\n"
+                "Unzip the archive and open train_bunnycam.ipynb in Jupyter or VS Code. Run the cells in order.\n"
+                "For command-line training from the extracted directory:\n"
                 "yolo detect train model=yolo11n.pt data=dataset.yaml imgsz=640 epochs=100\n",
             )
     except Exception:
