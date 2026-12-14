@@ -6,13 +6,6 @@
   <title>Annotate frame · Bunnycam</title>
   <script>
     try {
-      if (sessionStorage.getItem('bunnycam-annotate-scroll-y') !== null) {
-        document.documentElement.dataset.restoringScroll = 'true';
-      }
-    } catch (_) {}
-  </script>
-  <script>
-    try {
       const savedTheme = localStorage.getItem('bunnycam-theme');
       if (['light', 'dark', 'mauve'].includes(savedTheme)) document.documentElement.dataset.theme = savedTheme;
     } catch (_) {}
@@ -21,7 +14,6 @@
     :root { color-scheme:light; --page:#f3f5f2; --text:#202820; --panel:#fff; --border:#dfe5dc; --muted:#657066; --soft:#f5f7f4; --accent:#28663f; --accent-text:#fff; --secondary:#e4e9e4; --secondary-border:#879487; --success:#17663a; --error:#9b3024; --input:#fff; font:15px/1.5 system-ui,sans-serif; background:var(--page); color:var(--text); }
     :root[data-theme="dark"] { color-scheme:dark; --page:#17191f; --text:#e5e7ee; --panel:#22252d; --border:#353944; --muted:#a2a8b5; --soft:#292d36; --accent:#3f8f5a; --accent-text:#fff; --secondary:#515966; --secondary-border:#737b88; --success:#a7e4b7; --error:#ffb4a8; --input:#191c23; }
     :root[data-theme="mauve"] { color-scheme:dark; --page:#1e1e2e; --text:#cdd6f4; --panel:#181825; --border:#45475a; --muted:#a6adc8; --soft:#313244; --accent:#cba6f7; --accent-text:#1e1e2e; --secondary:#585b70; --secondary-border:#7d8098; --success:#a6e3a1; --error:#f38ba8; --input:#1e1e2e; }
-    html[data-restoring-scroll] body { visibility:hidden; }
     * { box-sizing:border-box; } body { max-width:1100px; margin:auto; padding:1.2rem; }
     h1 { margin:.2rem 0; } p { margin:.3rem 0 .8rem; color:var(--muted); }
     header nav { display:flex; gap:.7rem; margin:.5rem 0; }
@@ -44,14 +36,14 @@
   </style>
 </head>
 <body tabindex="-1">
-  <header><nav aria-label="Main tabs"><a href="/">Dashboard</a><a href="/annotations">Annotations</a><a href="/settings">Settings</a></nav><a href="/annotations">← Back to annotation queue</a><h1>Label this frame</h1>
-    <p>{{ camera_label }} · Image {{ image_number }} of {{ image_total }} · {{ capture.received_at.replace('T', ' ') }} UTC</p>
+  <header><nav aria-label="Main tabs"><a href="/">Dashboard</a><a href="/annotations">Annotations</a><a href="/settings">Settings</a></nav><a id="back-to-queue" href="{{ batch.queue_url }}">← Back to annotation queue</a><h1>Label this frame</h1>
+    <p id="frame-caption">{{ batch.frames[batch.current].caption }}</p>
   </header>
   <section class="panel">
     <p>Select a rabbit with the buttons or number keys, then drag with the left mouse button to draw its box. Click a box to select it. Saving with no boxes marks a frame as containing no visible rabbit.</p>
     <div class="toolbar" style="margin-bottom:.75rem">
-      {% if previous_url %}<a class="button-link secondary-link" id="previous" href="{{ previous_url }}">← Previous</a>{% else %}<button type="button" class="secondary" disabled>← Previous</button>{% endif %}
-      {% if next_url %}<a class="button-link secondary-link" id="next" href="{{ next_url }}">Next →</a>{% else %}<button type="button" class="secondary" disabled>Next →</button>{% endif %}
+      <button type="button" class="secondary" id="previous">← Previous</button>
+      <button type="button" class="secondary" id="next">Next →</button>
     </div>
     <div class="toolbar" aria-label="Annotation controls">
       <button type="button" class="selected" data-class="0">Aune · 1</button>
@@ -66,18 +58,21 @@
     <label><input id="show-model-boxes" type="checkbox" checked> Show model boxes</label>
     <div class="stage"><img id="frame" src="/images/{{ capture.id }}" alt="Frame to annotate"><canvas id="overlay" aria-label="Draw rabbit bounding boxes"></canvas></div>
     <input id="keyboard-capture" class="keyboard-capture" type="text" autocomplete="off" tabindex="-1" aria-label="Keyboard shortcut input">
-    <div id="message" class="message" role="status">Loading saved labels…</div>
+    <div id="message" class="message" role="status"></div>
+    <div><span id="write-status" class="message" role="status"></span>
+      <button id="retry-writes" type="button" class="secondary" hidden>Retry saving</button>
+    </div>
   </section>
   <script>
-    const captureId = {{ capture.id|tojson }};
-    const advanceUrl = {{ advance_url|tojson }};
-    const preloadIds = {{ preload_ids|tojson }};
-    const image = document.querySelector('#frame');
+    const batch = {{ batch|tojson }};
+    let frames = batch.frames;
+    let current = frames[batch.current];
+    let image = document.querySelector('#frame');
     const canvas = document.querySelector('#overlay');
     const keyboardCapture = document.querySelector('#keyboard-capture');
     const ctx = canvas.getContext('2d');
     const message = document.querySelector('#message');
-    const modelBoxes = {{ (model_overlay.boxes if model_overlay else [])|tojson }};
+
     const modelToggle = document.querySelector('#show-model-boxes');
     let hideModelWhileEditing = false;
     try { modelToggle.checked = localStorage.getItem('bunnycam-show-model-boxes') !== 'off'; } catch (_) {}
@@ -91,32 +86,6 @@
     let boxes = [], selectedClass = 0, draft = null, dirty = false;
     const classNames = ['Aune', 'Dippi'];
     function focusKeyboardCapture() { keyboardCapture.focus({preventScroll:true}); }
-    function finishScrollRestore() {
-      sessionStorage.removeItem(scrollKey);
-      delete document.documentElement.dataset.restoringScroll;
-      if (document.activeElement === document.body) focusKeyboardCapture();
-    }
-    const scrollKey = 'bunnycam-annotate-scroll-y';
-    if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
-    function rememberScrollPosition() { sessionStorage.setItem(scrollKey, String(window.scrollY)); }
-    function restoreScrollPosition() {
-      const saved = sessionStorage.getItem(scrollKey);
-      if (saved === null) return;
-      const restore = () => {
-        requestAnimationFrame(() => {
-          window.scrollTo(0, Number(saved));
-          requestAnimationFrame(finishScrollRestore);
-        });
-      };
-      if (image.complete) restore();
-      else {
-        image.addEventListener('load', restore, {once:true});
-        image.addEventListener('error', restore, {once:true});
-        window.setTimeout(() => {
-          if (document.documentElement.dataset.restoringScroll) finishScrollRestore();
-        }, 4000);
-      }
-    }
     function resizeCanvas() {
       if (!image.naturalWidth) return;
       canvas.width = image.naturalWidth;
@@ -130,7 +99,7 @@
         ctx.setLineDash([8, 5]);
         ctx.lineWidth = Math.max(2, canvas.width / 400);
         ctx.font = `bold ${Math.max(14, canvas.width / 50)}px system-ui`;
-        for (const {rabbit, confidence, bounds} of modelBoxes) {
+        for (const {rabbit, confidence, bounds} of current.model_boxes) {
           const [left, top, right, bottom] = bounds;
           const x = left * canvas.width, y = top * canvas.height;
           ctx.strokeStyle = ctx.fillStyle = colors[rabbit === 'aune' ? 0 : 1];
@@ -164,7 +133,7 @@
       return {x:Math.min(1,Math.max(0,(event.clientX - rect.left) / rect.width)), y:Math.min(1,Math.max(0,(event.clientY - rect.top) / rect.height))};
     }
     canvas.addEventListener('pointerdown', event => {
-      if (!image.naturalWidth || event.button !== 0) return;
+      if (moving || !image.naturalWidth || event.button !== 0) return;
       hideModelWhileEditing = true;
       focusKeyboardCapture();
       const p = point(event);
@@ -212,52 +181,200 @@
       });
     }
     document.querySelectorAll('[data-class]').forEach(button => button.addEventListener('click', () => chooseClass(Number(button.dataset.class))));
-    document.querySelector('#undo').addEventListener('click', () => { if (boxes.length) { boxes.pop(); dirty = true; } draw(); });
+    document.querySelector('#undo').addEventListener('click', () => { if (moving) return; if (boxes.length) { boxes.pop(); dirty = true; } draw(); });
     function resetAnnotations() {
+      if (moving) return;
       if (boxes.length) dirty = true;
       boxes = []; draft = null; draw();
       message.textContent = 'All boxes reset.';
     }
     document.querySelector('#clear').addEventListener('click', resetAnnotations);
-    async function saveAnnotations() {
-      message.classList.remove('error'); message.textContent = 'Saving labels…';
-      try {
-        const response = await fetch(`/api/captures/${captureId}/annotations`, {
-          method:'PUT', headers:{'Content-Type':'application/json'},
-          body:JSON.stringify({boxes:boxes.map(({class_id,x_center,y_center,width,height}) => ({class_id,x_center,y_center,width,height}))})
-        });
-        const result = await response.json(); if (!response.ok) throw new Error(result.detail || 'Could not save labels');
-        dirty = false; message.textContent = `Saved ${result.box_count} box${result.box_count === 1 ? '' : 'es'}.`;
+    const outboxKey = 'bunnycam-annotation-outbox';
+    const writeStatus = document.querySelector('#write-status');
+    const retryWrites = document.querySelector('#retry-writes');
+    const previous = document.querySelector('#previous');
+    const next = document.querySelector('#next');
+    const frameCaption = document.querySelector('#frame-caption');
+    let pending = [];
+    let draining = null;
+    let moving = false;
+    let failed = false;
+    const reviewed = new Map();
+    try {
+      const stored = JSON.parse(sessionStorage.getItem(outboxKey) || '[]');
+      if (Array.isArray(stored)) pending = stored;
+    } catch (_) {}
+
+    function rememberReview(job) {
+      reviewed.set(job.id, job);
+      const frame = frames[job.id];
+      if (!frame) return;
+      frame.review_state = job.action === 'save' ? 'keep' : 'discard';
+      if (job.action === 'save') {
+        frame.boxes = job.boxes;
+        frame.annotated = true;
+      }
+    }
+
+    function updateWriteStatus() {
+      writeStatus.classList.toggle('error', failed);
+      retryWrites.hidden = !failed;
+      writeStatus.textContent = failed
+        ? `${pending.length} pending · could not save to the Pi.`
+        : pending.length ? `Saving ${pending.length} frame${pending.length === 1 ? '' : 's'}…` : 'All changes saved.';
+    }
+
+    function flushWrites() {
+      if (draining) return draining;
+      failed = false;
+      updateWriteStatus();
+      draining = (async () => {
+        while (pending.length) {
+          const job = pending[0];
+          const root = `/api/captures/${encodeURIComponent(job.id)}`;
+          try {
+            const response = await fetch(job.action === 'save' ? `${root}/annotations` : `${root}/review?state=discard`,
+              job.action === 'save' ? {
+                method:'PUT', headers:{'Content-Type':'application/json'},
+                body:JSON.stringify({boxes:job.boxes}), signal:AbortSignal.timeout(15000)
+              } : {method:'POST', signal:AbortSignal.timeout(15000)});
+            if (!response.ok) throw new Error(`Save returned ${response.status}`);
+            pending = pending.slice(1);
+            try { sessionStorage.setItem(outboxKey, JSON.stringify(pending)); } catch (_) {}
+            updateWriteStatus();
+          } catch (_) {
+            failed = true;
+            updateWriteStatus();
+            return false;
+          }
+        }
         return true;
-      } catch (error) { message.textContent = error.message; message.classList.add('error'); }
-      return false;
+      })().finally(() => { draining = null; });
+      return draining;
     }
-    document.querySelector('#save').addEventListener('click', saveAnnotations);
-    async function saveAndAdvance() {
-      if (!await saveAnnotations()) return;
-      message.textContent = 'Saved and kept. Moving to the next frame…';
-      rememberScrollPosition();
-      location.assign(advanceUrl);
-    }
-    document.querySelector('#save-next').addEventListener('click', saveAndAdvance);
-    async function navigate(url) {
-      if (!url) return;
-      if (dirty && !await saveAnnotations()) return;
-      rememberScrollPosition();
-      location.href = url;
-    }
-    document.querySelector('#previous')?.addEventListener('click', event => { event.preventDefault(); navigate(event.currentTarget.href); });
-    document.querySelector('#next')?.addEventListener('click', event => { event.preventDefault(); navigate(event.currentTarget.href); });
-    async function discardAndAdvance() {
-      message.textContent = 'Discarding frame…'; message.classList.remove('error');
+
+    function queueReview(action) {
+      const job = {id:current.id, action, boxes:boxes.map(box => ({...box}))};
+      const nextPending = [...pending, job];
+      if (nextPending.length > 32) throw new Error('Too many frames are waiting to save. Retry saving before continuing.');
       try {
-        const response = await fetch(`/api/captures/${captureId}/review?state=discard`, {method:'POST'});
-        if (!response.ok) throw new Error('Could not discard frame');
-        rememberScrollPosition();
-        location.assign(advanceUrl);
-      } catch (error) { message.textContent = error.message; message.classList.add('error'); }
+        sessionStorage.setItem(outboxKey, JSON.stringify(nextPending));
+      } catch (_) {
+        throw new Error('Browser storage is unavailable. The labels are still on this frame.');
+      }
+      pending = nextPending;
+      rememberReview(job);
+      dirty = false;
+      if (!failed) void flushWrites();
     }
+
+    function adjacent(frame, direction) {
+      let url = frame[direction];
+      while (url && batch.state !== 'all') {
+        const candidate = frames[frameId(url)];
+        if (!candidate || !reviewed.has(candidate.id) || candidate.review_state === batch.state) break;
+        url = candidate[direction];
+      }
+      return url;
+    }
+
+    function frameId(url) {
+      return new URL(url, location.origin).pathname.split('/').pop();
+    }
+
+    async function loadFrame(url) {
+      if (!frames[frameId(url)]) {
+        const endpoint = new URL(url, location.origin);
+        endpoint.searchParams.set('frame_batch', '1');
+        const response = await fetch(endpoint, {signal:AbortSignal.timeout(15000)});
+        if (!response.ok) throw new Error('Could not load the next frame.');
+        ({frames} = await response.json());
+        for (const job of reviewed.values()) rememberReview(job);
+      }
+      const frame = frames[frameId(url)];
+      const loaded = new Image();
+      loaded.id = 'frame';
+      loaded.alt = 'Frame to annotate';
+      loaded.src = `/images/${encodeURIComponent(frame.id)}`;
+      await loaded.decode();
+      image.replaceWith(loaded);
+      image = loaded;
+      current = frame;
+      history.replaceState(null, '', frame.url);
+      displayFrame();
+      resizeCanvas();
+      preloadUpcomingFrames();
+    }
+
+    async function leaveQueue() {
+      if (pending.length && !await flushWrites()) {
+        throw new Error('Retry the pending saves before leaving the editor.');
+      }
+      location.assign(batch.queue_url);
+    }
+
+    function showError(error) {
+      message.textContent = error.message;
+      message.classList.add('error');
+    }
+
+    function displayFrame() {
+      boxes = current.boxes.map(box => ({...box}));
+      dirty = false;
+      draft = null;
+      hideModelWhileEditing = false;
+      frameCaption.textContent = current.caption;
+      message.classList.remove('error');
+      message.textContent = current.annotated ? `Loaded ${boxes.length} saved boxes.` : 'Draw boxes or save this as an empty frame.';
+      previous.disabled = !adjacent(current, 'previous');
+      next.disabled = !adjacent(current, 'next');
+      focusKeyboardCapture();
+    }
+
+    async function move(direction, action) {
+      if (moving || draft) return;
+      moving = true;
+      try {
+        const url = direction ? adjacent(current, direction) : null;
+        if (action) queueReview(action);
+        else if (dirty) queueReview('save');
+        if (url) await loadFrame(url);
+        else if (action && direction === 'next') {
+          const fallback = batch.state === 'new' ? null : adjacent(current, 'previous');
+          if (fallback) await loadFrame(fallback);
+          else await leaveQueue();
+        } else if (action === 'save') {
+          message.classList.remove('error');
+          message.textContent = 'Labels queued for saving.';
+        }
+      } catch (error) {
+        showError(error);
+      } finally {
+        moving = false;
+        focusKeyboardCapture();
+      }
+    }
+
+    const saveAndAdvance = () => move('next', 'save');
+    const discardAndAdvance = () => move('next', 'discard');
+    document.querySelector('#save').addEventListener('click', () => move(null, 'save'));
+    document.querySelector('#save-next').addEventListener('click', saveAndAdvance);
     document.querySelector('#discard-next').addEventListener('click', discardAndAdvance);
+    previous.addEventListener('click', () => move('previous'));
+    next.addEventListener('click', () => move('next'));
+    retryWrites.addEventListener('click', () => { void flushWrites(); focusKeyboardCapture(); });
+    document.querySelector('#back-to-queue').addEventListener('click', event => {
+      if (!pending.length && !dirty) return;
+      event.preventDefault();
+      if (dirty && !window.confirm('Leave without saving this frame’s new labels?')) return;
+      dirty = false;
+      leaveQueue().catch(showError);
+    });
+    window.addEventListener('beforeunload', event => {
+      if (!pending.length && !dirty) return;
+      event.preventDefault();
+      event.returnValue = '';
+    });
     window.addEventListener('keydown', async event => {
       const active = document.activeElement;
       if (event.ctrlKey || event.metaKey || event.altKey || (active?.matches('input,textarea,select,[contenteditable="true"]') && active !== keyboardCapture)) return;
@@ -269,13 +386,11 @@
       if (key === 'arrowleft' || keyCode === 37) {
         event.preventDefault();
         event.stopPropagation();
-        const link = document.querySelector('#previous');
-        if (link) await navigate(link.href);
+        if (!previous.disabled) await move('previous');
       } else if (key === 'arrowright' || keyCode === 39) {
         event.preventDefault();
         event.stopPropagation();
-        const link = document.querySelector('#next');
-        if (link) await navigate(link.href);
+        if (!next.disabled) await move('next');
       } else if (classId === 0) {
         event.preventDefault();
         event.stopPropagation();
@@ -298,41 +413,51 @@
         await discardAndAdvance();
       }
     }, true);
-    image.addEventListener('load', resizeCanvas);
-    window.addEventListener('resize', draw);
-    restoreScrollPosition();
-    // Fill the browser cache in queue order after the foreground image loads.
+    let preloadController;
+    const warmed = new Set();
     function preloadUpcomingFrames() {
       if (navigator.connection?.saveData) return;
+      preloadController?.abort();
       const controller = new AbortController();
-      window.addEventListener('pagehide', () => controller.abort(), {once: true});
+      preloadController = controller;
+      const upcoming = [];
+      let url = adjacent(current, 'next');
+      while (url && frames[frameId(url)] && upcoming.length < 32) {
+        const frame = frames[frameId(url)];
+        upcoming.push(frame.id);
+        url = adjacent(frame, 'next');
+      }
+      const ids = upcoming.filter(id => !warmed.has(id));
       let index = 0;
       async function preload() {
-        while (!controller.signal.aborted && index < preloadIds.length) {
-          const id = preloadIds[index++];
+        while (!controller.signal.aborted && index < ids.length) {
+          const id = ids[index++];
           try {
             const response = await fetch(`/images/${encodeURIComponent(id)}`, {
-              priority: 'low',
-              signal: controller.signal,
+              priority:'low', signal:controller.signal,
             });
-            if (response.ok) await response.arrayBuffer();
-          } catch (_) {
-            // Foreground navigation can still request the image normally.
-          }
+            if (response.ok) {
+              await response.arrayBuffer();
+              warmed.add(id);
+            }
+          } catch (_) {}
         }
       }
       void preload();
       void preload();
     }
-    if (image.complete) preloadUpcomingFrames();
-    else image.addEventListener('load', preloadUpcomingFrames, {once: true});
-    {
-      const data = {{ saved_annotations|tojson }};
-      boxes = (data.boxes || []).map(box => ({class_id:box.class_id,x_center:box.x_center,y_center:box.y_center,width:box.box_width,height:box.box_height}));
-      dirty = false; message.textContent = data.annotated ? `Loaded ${boxes.length} saved box${boxes.length === 1 ? '' : 'es'}.` : 'Draw boxes around visible rabbits, or save this as an empty frame.';
-      if (image.complete) resizeCanvas();
-      if (!document.documentElement.dataset.restoringScroll) focusKeyboardCapture();
+    function initialImageReady() {
+      resizeCanvas();
+      preloadUpcomingFrames();
     }
+    window.addEventListener('pagehide', () => preloadController?.abort());
+    window.addEventListener('resize', draw);
+    pending.forEach(rememberReview);
+    displayFrame();
+    updateWriteStatus();
+    if (pending.length) void flushWrites();
+    if (image.complete) initialImageReady();
+    else image.addEventListener('load', initialImageReady, {once:true});
   </script>
 </body>
 </html>

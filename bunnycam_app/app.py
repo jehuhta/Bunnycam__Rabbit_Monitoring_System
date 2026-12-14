@@ -748,8 +748,8 @@ def annotate_page(
 ):
     capture = capture_row(capture_id)
     settings = get_settings()
-    time_filters = capture_filters(request)
-    conditions, params = capture_filter_conditions(time_filters)
+    filters = capture_filters(request)
+    conditions, params = capture_filter_conditions(filters)
     if state != "all":
         conditions.append("review_state = ?")
         params.append(state)
@@ -757,50 +757,73 @@ def annotate_page(
         conditions.append("device_id = ?")
         params.append(device)
     where_sql = f" WHERE {' AND '.join(conditions)}" if conditions else ""
-    sql = f"SELECT id FROM captures{where_sql} ORDER BY received_at DESC, id DESC LIMIT 1000"
     zone = ZoneInfo(settings["timezone"])
     with closing(connect_db()) as db:
         db.create_function("capture_local_minute", 1, lambda value: local_capture_minute(value, zone), deterministic=True)
-        image_ids = [row["id"] for row in db.execute(sql, params).fetchall()]
-        overlay = db.execute(
-            "SELECT overlay FROM model_overlays WHERE capture_id = ?", (capture_id,)
-        ).fetchone()
-    try:
-        current_index = image_ids.index(capture_id)
-    except ValueError:
-        image_ids.append(capture_id)
-        current_index = len(image_ids) - 1
-    previous_id = image_ids[current_index - 1] if current_index > 0 else None
-    next_id = image_ids[current_index + 1] if current_index + 1 < len(image_ids) else None
-    preload_ids = image_ids[current_index + 1:current_index + 33]
-    if not preload_ids and previous_id:
-        preload_ids = [previous_id]
-    query = {"state": state, **time_filters}
+        ids = [
+            row["id"] for row in db.execute(
+                f"SELECT id FROM captures{where_sql} ORDER BY received_at DESC, id DESC LIMIT 1000", params
+            )
+        ]
+        if capture_id not in ids:
+            ids.append(capture_id)
+        index = ids.index(capture_id)
+        window_start = max(0, index - 8)
+        window_ids = ids[window_start:index + 33]
+        placeholders = ",".join("?" for _ in window_ids)
+        frame_rows = {
+            row["id"]: row for row in db.execute(
+                f"""SELECT c.*, a.updated_at, m.overlay FROM captures c
+                    LEFT JOIN annotation_sets a ON a.capture_id = c.id
+                    LEFT JOIN model_overlays m ON m.capture_id = c.id
+                    WHERE c.id IN ({placeholders})""", window_ids
+            )
+        }
+        boxes = {id_: [] for id_ in window_ids}
+        for row in db.execute(
+            f"""SELECT capture_id, class_id, x_center, y_center, box_width AS width, box_height AS height
+                FROM annotations WHERE capture_id IN ({placeholders}) ORDER BY id""", window_ids
+        ):
+            box = dict(row)
+            boxes[box.pop("capture_id")].append(box)
+    query = {"state": state, **filters}
     if device:
         query["device"] = device
     query_string = urlencode(query)
-    previous_url = f"/annotate/{previous_id}?{query_string}" if previous_id else None
-    next_url = f"/annotate/{next_id}?{query_string}" if next_id else None
     queue_url = f"/annotations?{query_string}"
-    advance_url = next_url or (previous_url if state != "new" else None) or queue_url
+
+    def frame_url(frame_id):
+        return f"/annotate/{frame_id}?{query_string}"
+
+    frames = {}
+    for position, frame_id in enumerate(window_ids, window_start):
+        row = frame_rows.get(frame_id)
+        if row is None:
+            continue
+        overlay = json.loads(row["overlay"]) if row["overlay"] else {}
+        frames[frame_id] = {
+            "id": frame_id,
+            "url": frame_url(frame_id),
+            "previous": frame_url(ids[position - 1]) if position else None,
+            "next": frame_url(ids[position + 1]) if position + 1 < len(ids) else None,
+            "caption": (
+                f"{settings['camera_labels'].get(row['device_id'], row['device_id'])} · "
+                f"Image {position + 1} of {len(ids)} · {row['received_at'].replace('T', ' ')} UTC"
+            ),
+            "boxes": boxes[frame_id],
+            "annotated": row["updated_at"] is not None,
+            "model_boxes": overlay.get("boxes", []),
+            "review_state": row["review_state"],
+        }
+    if capture_id not in frames:
+        raise HTTPException(404, "Image not found")
+    batch = {"current": capture_id, "frames": frames, "state": state, "queue_url": queue_url}
+    if request.query_params.get("frame_batch") == "1":
+        return batch
     return templates.TemplateResponse(
         request=request,
         name="annotate.html",
-        context={
-            "capture": capture,
-            "camera_label": settings["camera_labels"].get(capture["device_id"], capture["device_id"]),
-            "state": state,
-            "device": device,
-            "previous_url": previous_url,
-            "next_url": next_url,
-            "advance_url": advance_url,
-            "preload_ids": preload_ids,
-            "saved_annotations": annotation_data(capture_id),
-            "model_overlay": json.loads(overlay["overlay"]) if overlay else None,
-            "image_number": current_index + 1,
-            "image_total": len(image_ids),
-            "queue_url": queue_url,
-        },
+        context={"capture": capture, "batch": batch},
     )
 
 
@@ -852,6 +875,10 @@ async def save_annotations(capture_id: str, request: Request):
             raise HTTPException(status_code=422, detail="Boxes must stay within the image")
         cleaned.append((capture_id, class_id, x_center, y_center, width, height))
 
+    return await asyncio.to_thread(write_annotations, capture_id, cleaned)
+
+
+def write_annotations(capture_id: str, cleaned: list[tuple]) -> dict:
     now = datetime.now(timezone.utc).isoformat(timespec="seconds")
     with closing(connect_db()) as db:
         db.execute("BEGIN IMMEDIATE")
@@ -1325,6 +1352,10 @@ async def save_detections(capture_id: str, request: Request):
                 raise HTTPException(422, "Expected normalized box bounds")
             overlay_boxes.append({"rabbit": rabbit_id, "confidence": confidence, "bounds": bounds})
 
+    return await asyncio.to_thread(write_detections, capture_id, best, frame_size, overlay_boxes, diagnostics)
+
+
+def write_detections(capture_id, best, frame_size, overlay_boxes, diagnostics):
     with closing(connect_db()) as db:
         db.execute("BEGIN IMMEDIATE")
         capture = db.execute("SELECT received_at FROM captures WHERE id = ?", (capture_id,)).fetchone()
@@ -1357,6 +1388,10 @@ async def upload(request: Request, type: str = "unknown", device: str = "unknown
     if len(body) > MAX_IMAGE_BYTES:
         raise HTTPException(status_code=413, detail="Image exceeds 10 MiB limit")
 
+    return await asyncio.to_thread(store_upload, body, type, device)
+
+
+def store_upload(body: bytes, image_type: str, device: str) -> dict:
     try:
         with Image.open(io.BytesIO(body)) as image:
             if image.format != "JPEG":
@@ -1368,7 +1403,7 @@ async def upload(request: Request, type: str = "unknown", device: str = "unknown
     capture_id = secrets.token_hex(8)
     filename = f"{datetime.now(timezone.utc):%Y%m%dT%H%M%S}_{capture_id}.jpg"
     received_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
-    image_type = clean_tag(type, "unknown")
+    image_type = clean_tag(image_type, "unknown")
     device_id = clean_tag(device, "unknown")
     destination = IMAGE_DIR / filename
     destination.write_bytes(body)
