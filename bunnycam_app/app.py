@@ -545,7 +545,7 @@ def settings_page(request: Request):
     )
 
 
-def capture_time_filters(request: Request) -> dict[str, str]:
+def capture_filters(request: Request) -> dict[str, str]:
     filters = {}
     formats = {"from_time": "%Y-%m-%dT%H:%M", "to_time": "%Y-%m-%dT%H:%M",
                "daily_from": "%H:%M", "daily_through": "%H:%M"}
@@ -559,17 +559,37 @@ def capture_time_filters(request: Request) -> dict[str, str]:
             raise HTTPException(422, "Invalid capture date or time filter")
     if filters.get("from_time", "") > filters.get("to_time", "9999"):
         raise HTTPException(422, "From must be earlier than or equal to Through")
+    for rabbit in RABBIT_IDS:
+        limits = {}
+        for bound in ("min", "max"):
+            key = f"{rabbit}_{bound}"
+            value = request.query_params.get(key, "")
+            if not value:
+                continue
+            try:
+                percent = float(value)
+            except ValueError:
+                raise HTTPException(422, "Confidence filters must be percentages from 0 to 100")
+            if not 0 <= percent <= 100:
+                raise HTTPException(422, "Confidence filters must be percentages from 0 to 100")
+            filters[key] = value
+            limits[bound] = percent
+        if limits.get("min", 0) > limits.get("max", 100):
+            raise HTTPException(422, f"{rabbit.capitalize()}'s minimum confidence exceeds its maximum")
     return filters
 
 
-def capture_time_conditions(filters: dict[str, str]) -> tuple[list[str], list[str]]:
-    conditions, params = [], []
+def capture_filter_conditions(
+    filters: dict[str, str], capture_table: str = "captures",
+) -> tuple[list[str], list[str | float]]:
+    conditions: list[str] = []
+    params: list[str | float] = []
     for key, operator in (("from_time", ">="), ("to_time", "<=")):
         if key in filters:
-            conditions.append(f"capture_local_minute(received_at) {operator} ?")
+            conditions.append(f"capture_local_minute({capture_table}.received_at) {operator} ?")
             params.append(filters[key])
     start, end = filters.get("daily_from"), filters.get("daily_through")
-    clock = "substr(capture_local_minute(received_at), 12, 5)"
+    clock = f"substr(capture_local_minute({capture_table}.received_at), 12, 5)"
     if start and end and start > end:
         conditions.append(f"({clock} >= ? OR {clock} <= ?)")
         params.extend((start, end))
@@ -580,6 +600,18 @@ def capture_time_conditions(filters: dict[str, str]) -> tuple[list[str], list[st
         if end:
             conditions.append(f"{clock} <= ?")
             params.append(end)
+    score_conditions = []
+    for rabbit in RABBIT_IDS:
+        for bound, operator in (("min", ">="), ("max", "<=")):
+            key = f"{rabbit}_{bound}"
+            if key in filters:
+                score_conditions.append(f"json_extract(overlay, '$.scores.{rabbit}') {operator} ?")
+                params.append(float(filters[key]) / 100)
+    if score_conditions:
+        conditions.append(
+            f"EXISTS (SELECT 1 FROM model_overlays WHERE capture_id = {capture_table}.id"
+            f" AND {' AND '.join(score_conditions)})"
+        )
     return conditions, params
 
 
@@ -598,8 +630,8 @@ def annotation_queue(
     state: str = Query(default="all", pattern="^(all|new|keep|discard)$"),
     device: str = Query(default="", max_length=100),
 ):
-    time_filters = capture_time_filters(request)
-    conditions, params = capture_time_conditions(time_filters)
+    time_filters = capture_filters(request)
+    conditions, params = capture_filter_conditions(time_filters)
     if state != "all":
         conditions.append("review_state = ?")
         params.append(state)
@@ -614,7 +646,7 @@ def annotation_queue(
     with closing(connect_db()) as db:
         db.create_function("capture_local_minute", 1, lambda value: local_capture_minute(value, zone), deterministic=True)
         captures = db.execute(sql, params).fetchall()
-        count_conditions, count_params = capture_time_conditions(time_filters)
+        count_conditions, count_params = capture_filter_conditions(time_filters)
         if device:
             count_conditions.append("device_id = ?")
             count_params.append(device)
@@ -657,9 +689,9 @@ def annotation_queue(
         if device:
             stats_sql += " AND c.device_id = ?"
             stats_params = (device,)
-        stats_conditions, time_params = capture_time_conditions(time_filters)
+        stats_conditions, time_params = capture_filter_conditions(time_filters, "c")
         for condition in stats_conditions:
-            stats_sql += " AND " + condition.replace("received_at", "c.received_at")
+            stats_sql += " AND " + condition
         stats_row = db.execute(stats_sql, (*stats_params, *time_params)).fetchone()
         dataset_stats = dict(stats_row)
         total_reviewed = dataset_stats["reviewed_keep"]
@@ -714,8 +746,8 @@ def annotate_page(
 ):
     capture = capture_row(capture_id)
     settings = get_settings()
-    time_filters = capture_time_filters(request)
-    conditions, params = capture_time_conditions(time_filters)
+    time_filters = capture_filters(request)
+    conditions, params = capture_filter_conditions(time_filters)
     if state != "all":
         conditions.append("review_state = ?")
         params.append(state)
@@ -1351,7 +1383,7 @@ def review(
     return_state: str = Query(default="all", pattern="^(all|new|keep|discard)$"),
     device: str = Query(default="", max_length=100),
 ):
-    time_filters = capture_time_filters(request)
+    time_filters = capture_filters(request)
     with closing(connect_db()) as db:
         result = db.execute(
             """UPDATE captures SET review_state = ?, discarded_at =

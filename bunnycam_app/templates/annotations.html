@@ -113,9 +113,20 @@
               <label>Through <input type="time" name="daily_through" value="{{ time_filters.get('daily_through', '') }}"></label>
             </div>
           </fieldset>
+          {% for rabbit in ('dippi', 'aune') %}
+          <fieldset class="filter-group">
+            <legend>{{ rabbit|capitalize }} confidence (%)</legend>
+            <div class="filter-fields">
+              <label>Minimum <input type="number" name="{{ rabbit }}_min" min="0" max="100" step="any"
+                value="{{ time_filters.get(rabbit ~ '_min', '') }}"></label>
+              <label>Maximum <input type="number" name="{{ rabbit }}_max" min="0" max="100" step="any"
+                value="{{ time_filters.get(rabbit ~ '_max', '') }}"></label>
+            </div>
+          </fieldset>
+          {% endfor %}
         </div>
         <div class="filter-footer">
-          <span class="muted">{{ settings.timezone }}</span>
+          <span class="muted">{{ settings.timezone }} · Confidence filters match recorded scores</span>
           <button type="submit">Apply filters</button>
         </div>
       </form>
