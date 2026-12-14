@@ -23,9 +23,14 @@
     .settings-box { border:1px solid var(--border); border-radius:10px; padding:.9rem; background:var(--soft); }
     .settings-box h3 { margin-bottom:.45rem; }
     label { display:flex; align-items:center; flex-wrap:wrap; gap:.5rem; margin:.6rem 0; }
-    .camera-setting { display:grid; grid-template-columns:minmax(0, 10.5rem) minmax(0, 8rem) auto; gap:.5rem; }
-    .camera-setting input { width:100%; min-width:0; }
-    .camera-setting-toggle { display:grid; grid-template-columns:minmax(0, 10.5rem) auto; justify-content:start; }
+    .camera-options { border:0; border-top:1px solid var(--border); min-width:0; padding:.45rem 0 0; margin:.9rem 0 0; }
+    .camera-options legend { padding:0 .45rem 0 0; font-weight:700; }
+    .camera-setting { display:grid; grid-template-columns:minmax(0, 1fr) min(10rem, 55%); gap:.5rem; }
+    .camera-setting input { min-width:0; }
+    .camera-setting input[type="time"] { width:100%; }
+    .duration-input { display:flex; align-items:center; gap:.45rem; }
+    .camera-setting .duration-input input { width:min(6rem, 100%); }
+    .camera-setting-toggle { display:grid; grid-template-columns:minmax(0, 1fr) min(10rem, 55%); }
     .camera-setting-toggle input { justify-self:start; margin-inline:0; }
     input,select { color:var(--text); background:var(--input); font:inherit; border:1px solid var(--border); border-radius:7px; padding:.4rem .5rem; }
     input[type="number"] { width:100px; } input[type="text"] { width:min(220px,100%); }
@@ -153,13 +158,19 @@
           <section class="settings-box" data-profile="{{ camera.device_id }}">
             <h3>{{ camera.label }}</h3>
             <label>Box name <input type="text" data-label value="{{ camera.label }}" maxlength="40"></label>
-            <label class="camera-setting-toggle"><span>Quiet hours enabled</span><input type="checkbox" data-quiet {% if profile.quiet_enabled %}checked{% endif %}></label>
-            <label class="camera-setting"><span>Quiet from</span> <input type="time" data-start value="{{ profile.quiet_start }}"></label>
-            <label class="camera-setting"><span>Quiet until</span> <input type="time" data-end value="{{ profile.quiet_end }}"></label>
-            <label class="camera-setting"><span>Brief visit: up to</span> <input type="number" data-brief-seconds min="1" max="3600" value="{{ profile.brief_visit_seconds }}"> <span>sec</span></label>
-            <label class="camera-setting"><span>Extended visit: from</span> <input type="number" data-extended-seconds min="2" max="7200" value="{{ profile.extended_visit_seconds }}"> <span>sec</span></label>
-            <label class="camera-setting-toggle"><span>Enable overstay warnings</span><input type="checkbox" data-overstay-enabled {% if profile.overstay_enabled %}checked{% endif %}></label>
-            <label class="camera-setting"><span>Overstay after</span> <input type="number" data-overstay-seconds min="3" max="14400" value="{{ profile.overstay_visit_seconds }}"> <span>sec</span></label>
+            <fieldset class="camera-options">
+              <legend>Quiet hours</legend>
+              <label class="camera-setting-toggle"><span>Quiet hours enabled</span><input type="checkbox" data-quiet {% if profile.quiet_enabled %}checked{% endif %}></label>
+              <label class="camera-setting"><span>Quiet from</span> <input type="time" data-start value="{{ profile.quiet_start }}"></label>
+              <label class="camera-setting"><span>Quiet until</span> <input type="time" data-end value="{{ profile.quiet_end }}"></label>
+            </fieldset>
+            <fieldset class="camera-options">
+              <legend>Visit thresholds</legend>
+              <label class="camera-setting"><span>Brief visit</span> <span class="duration-input"><input type="number" data-brief-seconds min="1" max="3600" value="{{ profile.brief_visit_seconds }}"> <span>sec</span></span></label>
+              <label class="camera-setting"><span>Extended visit</span> <span class="duration-input"><input type="number" data-extended-seconds min="2" max="7200" value="{{ profile.extended_visit_seconds }}"> <span>sec</span></span></label>
+              <label class="camera-setting-toggle"><span>Enable overstay warnings</span><input type="checkbox" data-overstay-enabled {% if profile.overstay_enabled %}checked{% endif %}></label>
+              <label class="camera-setting"><span>Overstay after</span> <span class="duration-input"><input type="number" data-overstay-seconds min="3" max="14400" value="{{ profile.overstay_visit_seconds }}"> <span>sec</span></span></label>
+            </fieldset>
             <p class="muted">Visit labels and overstay warnings become active when detection is connected.</p>
           </section>
           {% endfor %}
