@@ -35,6 +35,10 @@
     .filter-group input,.filter-group select { width:100%; min-width:0; font:inherit; border:1px solid var(--border); border-radius:8px; padding:.45rem .55rem; color:var(--text); background:var(--input); }
     .queue-actions { flex:1 1 32rem; }
     .camera-picker { display:flex; flex-wrap:wrap; align-items:center; gap:.45rem; margin:0 0 0 auto; }
+    .confidence-filter-group .filter-fields {
+      grid-template-columns:repeat(auto-fit, 5.25rem);
+      justify-content:start;
+    }
     .filter-footer { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.65rem; margin-top:.85rem; }
     .capture-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(240px,1fr)); gap:1rem; }
     .dataset-stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:.65rem; margin:.9rem 0; }
@@ -120,7 +124,7 @@
             </div>
           </fieldset>
           {% for rabbit in ('dippi', 'aune') %}
-          <fieldset class="filter-group{% if loop.first %} confidence-group-start{% endif %}">
+          <fieldset class="filter-group confidence-filter-group{% if loop.first %} confidence-group-start{% endif %}">
             <legend>{{ rabbit|capitalize }} confidence (%)</legend>
             <div class="filter-fields">
               <label>Minimum <input type="text" name="{{ rabbit }}_min" inputmode="numeric" pattern="[0-9]{1,2}|100" maxlength="3" title="Enter a whole number from 0 to 100"
