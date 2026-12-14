@@ -98,13 +98,7 @@
       <div class="filters">
         <div><h2>Annotation queue</h2><p class="muted">Label visible rabbits or save an empty frame as a negative example. Frames retain their camera identity.</p></div>
         <div class="actions queue-actions">
-          {% for camera in cameras %}
-            {% if annotated_counts.get(camera.device_id, 0) >= 2 %}
-              <a class="button-link" href="/datasets/train?device={{ camera.device_id|urlencode }}">Train a model · {{ camera.label }}</a>
-            {% else %}
-              <span class="meta">{{ camera.label }}: annotate 2+ frames to train</span>
-            {% endif %}
-          {% endfor %}
+          <a class="button-link" href="/datasets/train">Train a model</a>
           <label class="camera-picker">
             <span>Camera</span>
             <select name="device" form="annotation-filters">

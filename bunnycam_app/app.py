@@ -672,13 +672,6 @@ def annotation_queue(
         page_count = max(1, (total + page_size - 1) // page_size)
         page = min(page, page_count)
         captures = db.execute(sql, (*params, page_size, (page - 1) * page_size)).fetchall()
-        annotated_counts = {
-            row["device_id"]: row["count"]
-            for row in db.execute(
-                "SELECT c.device_id, COUNT(*) AS count FROM annotation_sets a "
-                "JOIN captures c ON c.id = a.capture_id WHERE c.review_state = 'keep' GROUP BY c.device_id"
-            ).fetchall()
-        }
         annotated_ids = {
             row["capture_id"]
             for row in db.execute("SELECT capture_id FROM annotation_sets").fetchall()
@@ -748,7 +741,6 @@ def annotation_queue(
             "counts": {key: counts.get(key, 0) for key in ("new", "keep", "discard")},
             "settings": settings,
             "cameras": cameras,
-            "annotated_counts": annotated_counts,
             "dataset_stats": dataset_stats,
             "model_overlays": overlays,
             "time_filters": time_filters,
@@ -931,17 +923,28 @@ def export_device_id(device: str) -> str:
 
 
 @app.get("/datasets/train", response_class=HTMLResponse)
-def train_model_page(request: Request, device: str):
-    device_id = export_device_id(device)
+def train_model_page(request: Request, device: str = ""):
     cameras = get_settings()["camera_labels"]
-    if device_id not in cameras:
+    if device and export_device_id(device) not in cameras:
         raise HTTPException(404, "Camera not found")
+    with closing(connect_db()) as db:
+        counts = {
+            row["device_id"]: row["count"]
+            for row in db.execute(
+                """SELECT c.device_id, COUNT(*) AS count
+                   FROM captures c JOIN annotation_sets a ON a.capture_id = c.id
+                   WHERE c.review_state = 'keep' GROUP BY c.device_id"""
+            )
+        }
+    eligible = [camera_id for camera_id in cameras if counts.get(camera_id, 0) >= 2]
+    selected = device if device in eligible else next(iter(eligible), None)
     return templates.TemplateResponse(
         request=request,
         name="train_model.html",
         context={
-            "device": device_id,
-            "camera_label": cameras[device_id],
+            "cameras": cameras,
+            "eligible": eligible,
+            "selected": selected,
             "models": MODELS,
             "devices": DEVICES,
             "numbers": NUMBERS,

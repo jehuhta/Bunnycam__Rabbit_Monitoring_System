@@ -35,6 +35,8 @@
     details { margin:1rem 0; padding-top:.8rem; border-top:1px solid var(--border); }
     summary { cursor:pointer; font-weight:650; }
     details .fields { margin-top:.75rem; }
+    button:disabled { opacity:.55; cursor:default; }
+    button.secondary { background:var(--panel); color:var(--accent); border:1px solid var(--border); }
     .actions { display:flex; flex-wrap:wrap; align-items:center; gap:1rem; margin-top:1rem; }
     button { font:inherit; padding:.55rem .85rem; border:0; border-radius:8px; background:var(--accent); color:var(--accent-text); cursor:pointer; }
   </style>
@@ -42,14 +44,22 @@
 <body>
   <header>
     <a href="/annotations">← Annotations</a>
-    <h1>Train a model · {{ camera_label }}</h1>
-    <p>Download a training kit for this box and run it on your Linux desktop.</p>
+    <h1>Train a model</h1>
+    <p>Download a training kit for a box and run it on your Linux desktop.</p>
   </header>
   <main>
     <form class="panel" action="/datasets/export" method="get">
-      <input type="hidden" name="device" value="{{ device }}">
-      <input type="hidden" name="kit" value="true">
       <div class="fields">
+        <label>Box
+          <select name="device" required>
+            {% if not selected %}<option value="">No boxes ready</option>{% endif %}
+            {% for camera_id, label in cameras.items() %}
+            <option value="{{ camera_id }}"{% if camera_id == selected %} selected{% endif %}{% if camera_id not in eligible %} disabled{% endif %}>
+              {{ label }}{% if camera_id not in eligible %} · needs 2 reviewed frames{% endif %}
+            </option>
+            {% endfor %}
+          </select>
+        </label>
         <label>Starter model
           <select name="model">
             {% for value, label in models.items() %}
@@ -85,8 +95,8 @@
         <p>Automatic optimizer selection may override the learning rate and momentum settings.</p>
       </details>
       <div class="actions">
-        <button type="submit">Download training kit</button>
-        <a href="/datasets/export?device={{ device|urlencode }}">Download dataset and notebook</a>
+        <button type="submit" name="kit" value="true"{% if not selected %} disabled{% endif %}>Download training kit</button>
+        <button type="submit" class="secondary" name="kit" value="false" formnovalidate{% if not selected %} disabled{% endif %}>Download dataset and notebook</button>
       </div>
     </form>
     <p>Unzip the kit, then run <code>bash train.sh</code> from the extracted folder. It asks before installing dependencies and saves the candidate under <code>model/</code>.</p>
