@@ -337,9 +337,9 @@
       if (!frame?.scores) return 'Waiting for model scores for this frame';
       const percent = value => `${(value * 100).toFixed(1).replace(/\.0$/, '')}%`;
       const score = rabbit => frame.scores[rabbit] == null
-        ? `below ${percent(frame.score_floor)} or no candidate`
+        ? `<${percent(frame.score_floor)}`
         : percent(frame.scores[rabbit]);
-      return `Aune: ${score('aune')} · Dippi: ${score('dippi')} · Sighting threshold: ${percent(frame.sighting_threshold)}`;
+      return `Dippi: ${score('dippi')} · Aune: ${score('aune')} · Threshold: ${percent(frame.sighting_threshold)}`;
     }
 
     function renderPilotOverlay(overlay, frame) {
