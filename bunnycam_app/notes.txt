@@ -27,3 +27,18 @@ Prototype detector pilot
 - The systemd user service bunnycam-pilot runs in a separate Python environment. It uses two CPU threads and checks the newest recent frame from each camera every five seconds.
 - Selecting the prototype in Settings enables inference. Selecting No model pauses it. The worker loads only the repository checkpoint from pilot_weights, outside the upload directory.
 - Raw detections at confidence 0.35 or higher feed the dashboard. Use the service journal to inspect confidence and timing. Validate on separate visits and empty frames before tuning visit smoothing.
+
+Configurable boxes and animals
+------------------------------
+- Let users add, rename, and retire boxes in Settings. Give each box a stable ID and associate it with a camera so older frames and visits keep their history.
+- Let users add and edit animals with a stable ID, display name, annotation color, and scatter plot icon. Make the annotation controls, dashboard, charts, and dataset balance read from that list.
+- Keep an explicit mapping between each model's class labels and the configured animal IDs. Renaming an animal should preserve its existing labels and sightings.
+- Migrate the current two boxes and Aune and Dippi as defaults with their existing colors, icons, and history. Keep older datasets and model checkpoints usable.
+
+Model improvement for everyday users
+------------------------------------
+- Design for someone who has never annotated images or trained a model. Use plain language and make the next action clear.
+- Keep the review loop simple: confirm or correct a suggested box, draw a missing box, or mark the frame as empty. Save only labels the user has reviewed.
+- Show which animals, boxes, or empty scenes need more examples, and surface useful frames to review.
+- Guide users through training a candidate, comparing it with the current model on separate visits, and choosing whether to switch. Make it easy to return to the previous model.
+- Keep tools like dataset export and training parameters available as advanced options.
