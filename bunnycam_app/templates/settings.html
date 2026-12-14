@@ -126,13 +126,6 @@
             <input id="alert-color" type="color" value="{{ settings.rabbit_alerts.alert_color }}">
           </label>
         </div>
-        <section class="settings-box" style="margin:.7rem 0">
-          <h3>Sleep schedule</h3>
-          <label><input id="sleep-enabled" type="checkbox" {% if settings.rabbit_alerts.sleep_enabled %}checked{% endif %}> Pause warning and alert timers during typical sleep hours</label>
-          <label>Sleep from <input id="sleep-start" type="time" value="{{ settings.rabbit_alerts.sleep_start }}"></label>
-          <label>Sleep until <input id="sleep-end" type="time" value="{{ settings.rabbit_alerts.sleep_end }}"></label>
-          <p class="muted">The dashboard still shows real time since the last sighting; only the warning/alert countdown pauses during this window.</p>
-        </section>
         <div class="grid">
           {% for rabbit_id in ('aune', 'dippi') %}
           {% set profile = settings.rabbit_alerts.rabbits[rabbit_id] %}
@@ -159,10 +152,11 @@
             <h3>{{ camera.label }}</h3>
             <label>Box name <input type="text" data-label value="{{ camera.label }}" maxlength="40"></label>
             <fieldset class="camera-options">
-              <legend>Quiet hours</legend>
-              <label class="camera-setting-toggle"><span>Quiet hours enabled</span><input type="checkbox" data-quiet {% if profile.quiet_enabled %}checked{% endif %}></label>
-              <label class="camera-setting"><span>Quiet from</span> <input type="time" data-start value="{{ profile.quiet_start }}"></label>
-              <label class="camera-setting"><span>Quiet until</span> <input type="time" data-end value="{{ profile.quiet_end }}"></label>
+              <legend>Rabbit sleep hours</legend>
+              <label class="camera-setting-toggle"><span>Enable rabbit sleep hours</span><input type="checkbox" data-quiet {% if profile.quiet_enabled %}checked{% endif %}></label>
+              <label class="camera-setting"><span>Sleep from</span> <input type="time" data-start value="{{ profile.quiet_start }}"></label>
+              <label class="camera-setting"><span>Sleep until</span> <input type="time" data-end value="{{ profile.quiet_end }}"></label>
+              <p class="muted">Pauses warning and alert timers if this was the rabbit’s last sighting location.</p>
             </fieldset>
             <fieldset class="camera-options">
               <legend>Visit thresholds</legend>
@@ -278,9 +272,6 @@
         rabbit_alerts:{
           warning_color:document.querySelector('#warning-color').value,
           alert_color:document.querySelector('#alert-color').value,
-          sleep_enabled:document.querySelector('#sleep-enabled').checked,
-          sleep_start:document.querySelector('#sleep-start').value,
-          sleep_end:document.querySelector('#sleep-end').value,
           rabbits:rabbitProfiles
         }
       };

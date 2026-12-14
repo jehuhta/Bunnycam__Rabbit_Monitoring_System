@@ -401,9 +401,11 @@ def rabbit_status(settings: dict) -> list[dict]:
             except ValueError:
                 pass
         threshold_age = age_seconds
-        if threshold_age is not None and alerts["sleep_enabled"]:
+        device_id = sighting["device_id"] if sighting else None
+        camera = settings["camera_profiles"].get(device_id, {})
+        if threshold_age is not None and camera.get("quiet_enabled") and camera["quiet_start"] != camera["quiet_end"]:
             threshold_age = elapsed_outside_sleep(
-                seen_at, now, alerts["sleep_start"], alerts["sleep_end"]
+                seen_at, now, camera["quiet_start"], camera["quiet_end"], ZoneInfo(settings["timezone"])
             )
         profile = alerts["rabbits"][rabbit_id]
         if age_seconds is None:
@@ -414,7 +416,6 @@ def rabbit_status(settings: dict) -> list[dict]:
             state = "warning"
         else:
             state = "normal"
-        device_id = sighting["device_id"] if sighting else None
         rabbits.append({
             "rabbit_id": rabbit_id,
             "label": rabbit_id.capitalize(),
@@ -431,9 +432,8 @@ def rabbit_status(settings: dict) -> list[dict]:
     return rabbits
 
 
-def elapsed_outside_sleep(seen_at: datetime, now: datetime, sleep_start: str, sleep_end: str) -> int:
+def elapsed_outside_sleep(seen_at: datetime, now: datetime, sleep_start: str, sleep_end: str, local_tz: ZoneInfo) -> int:
     """Return elapsed seconds excluding the configured local sleep window each day."""
-    local_tz = now.astimezone().tzinfo
     start_time = time.fromisoformat(sleep_start)
     end_time = time.fromisoformat(sleep_end)
     start_utc = seen_at.astimezone(timezone.utc)
