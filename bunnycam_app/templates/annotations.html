@@ -40,6 +40,9 @@
     .dataset-stat.aune { border-color:#f38ba8; } .dataset-stat.dippi { border-color:#89b4fa; }
     .stats-note { margin:0 0 .6rem; font-size:.86rem; }
     .capture { margin:0; overflow:hidden; } .capture img { width:100%; aspect-ratio:4/3; object-fit:contain; background:var(--preview); border-radius:8px; }
+    .model-confidence { display:none; }
+    .capture-grid[data-show-confidence] .model-confidence { display:block; }
+    .model-options { display:flex; flex-wrap:wrap; gap:.9rem; margin:.6rem 0; }
     .queue-preview { position:relative; }
     .queue-preview img { display:block; }
     .queue-preview svg { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
@@ -133,7 +136,10 @@
         <a href="/annotations?state=discard{% if device %}&amp;device={{ device|urlencode }}{% endif %}{% if time_query %}&amp;{{ time_query }}{% endif %}" {% if state == 'discard' %}aria-current="page"{% endif %}>Discard ({{ counts.discard }})</a>
       </nav>
       {% if captures %}
-      <label><input id="show-model-boxes" type="checkbox" checked> Show model boxes</label>
+      <div class="model-options">
+        <label><input id="show-model-boxes" type="checkbox" checked> Show model boxes</label>
+        <label><input id="show-model-confidence" type="checkbox"> Show model confidence</label>
+      </div>
       <div class="capture-grid">
         {% for capture in captures %}
         <article class="capture">
@@ -158,6 +164,16 @@
           </div>
           <div class="meta">{{ capture_clock(capture.received_at) }}</div>
           <div class="meta">{{ settings.camera_labels.get(capture.device_id, capture.device_id) }} · {{ capture.image_type }}</div>
+          {% if overlay and overlay.scores is defined %}
+          <div class="meta model-confidence">
+            {% for rabbit in ('dippi', 'aune') %}
+            {{ rabbit|capitalize }}:
+            {% if rabbit in overlay.scores %}{{ '%g'|format((overlay.scores[rabbit] * 100)|round(1)) }}%
+            {% else %}&lt;{{ '%g'|format((overlay.score_floor * 100)|round(1)) }}%{% endif %} ·
+            {% endfor %}
+            Threshold: {{ '%g'|format((overlay.sighting_threshold * 100)|round(1)) }}%
+          </div>
+          {% endif %}
           <div class="badges" aria-label="Review and label counts">
             <span class="pill review-{{ capture.review_state }}">{% if capture.review_state == 'keep' %}Kept{% elif capture.review_state == 'discard' %}Discarded{% else %}New{% endif %}</span>
             <span class="pill label-count aune" title="Aune labels" aria-label="Aune labels: {{ capture.aune_count }}">{{ capture.aune_count }}</span>
@@ -178,15 +194,25 @@
   <script>
     const modelToggle = document.querySelector('#show-model-boxes');
     const captureGrid = document.querySelector('.capture-grid');
-    try { modelToggle.checked = localStorage.getItem('bunnycam-show-model-boxes') !== 'off'; } catch (_) {}
-    function updateModelBoxes() {
-      captureGrid.toggleAttribute('data-hide-model-boxes', !modelToggle.checked);
+    const confidenceToggle = document.querySelector('#show-model-confidence');
+    if (captureGrid && modelToggle && confidenceToggle) {
+      function bindToggle(control, key, attribute, defaultOn, invert = false) {
+        try {
+          const saved = localStorage.getItem(key);
+          control.checked = saved === null ? defaultOn : saved === 'on';
+        } catch (_) {}
+        function apply() {
+          captureGrid.toggleAttribute(attribute, invert ? !control.checked : control.checked);
+        }
+        control.addEventListener('change', () => {
+          try { localStorage.setItem(key, control.checked ? 'on' : 'off'); } catch (_) {}
+          apply();
+        });
+        apply();
+      }
+      bindToggle(modelToggle, 'bunnycam-show-model-boxes', 'data-hide-model-boxes', true, true);
+      bindToggle(confidenceToggle, 'bunnycam-show-queue-confidence', 'data-show-confidence', false);
     }
-    modelToggle.addEventListener('change', () => {
-      try { localStorage.setItem('bunnycam-show-model-boxes', modelToggle.checked ? 'on' : 'off'); } catch (_) {}
-      updateModelBoxes();
-    });
-    updateModelBoxes();
     const themeSelect=document.querySelector('#theme-select');
     themeSelect.value=document.documentElement.dataset.theme||'mauve';
     themeSelect.addEventListener('change',()=>{document.documentElement.dataset.theme=themeSelect.value;try{localStorage.setItem('bunnycam-theme',themeSelect.value)}catch(_){}});

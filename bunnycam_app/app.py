@@ -1225,6 +1225,22 @@ async def save_detections(capture_id: str, request: Request):
         any(type(size) is not int or not 1 <= size <= 10000 for size in frame_size)
     ):
         raise HTTPException(422, "frame_size must contain the image width and height")
+    diagnostics = payload.get("diagnostics")
+    if diagnostics is not None:
+        if not isinstance(diagnostics, dict) or frame_size is None:
+            raise HTTPException(422, "Confidence diagnostics require frame_size")
+        scores = diagnostics.get("scores")
+        floor = diagnostics.get("score_floor")
+        threshold = diagnostics.get("sighting_threshold")
+        if (
+            not isinstance(scores, dict)
+            or any(rabbit not in RABBIT_IDS for rabbit in scores)
+            or any(type(value) not in (int, float) or not 0 <= value <= 1
+                   for value in (floor, threshold, *scores.values()))
+            or floor > threshold
+        ):
+            raise HTTPException(422, "Invalid confidence diagnostics")
+        diagnostics = {"scores": scores, "score_floor": floor, "sighting_threshold": threshold}
     overlay_boxes = []
     best: dict[str, float] = {}
     for detection in detections:
@@ -1264,6 +1280,7 @@ async def save_detections(capture_id: str, request: Request):
                 "ON CONFLICT(capture_id) DO UPDATE SET overlay = excluded.overlay",
                 (capture_id, json.dumps({
                     "width": frame_size[0], "height": frame_size[1], "boxes": overlay_boxes,
+                    **(diagnostics or {}),
                 })),
             )
         db.commit()

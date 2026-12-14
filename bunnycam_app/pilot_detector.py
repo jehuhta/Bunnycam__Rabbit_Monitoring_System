@@ -72,17 +72,22 @@ def main():
                     if candidate["confidence"] >= SIGHTING_CONFIDENCE
                 ]
                 height, width = result.orig_shape
+                diagnostics = {
+                    "scores": scores, "score_floor": DIAGNOSTIC_CONFIDENCE,
+                    "sighting_threshold": SIGHTING_CONFIDENCE,
+                }
                 request = Request(
                     f"http://127.0.0.1:8081/api/captures/{capture_id}/detections",
-                    data=json.dumps({"detections": detections, "frame_size": [width, height]}).encode(),
+                    data=json.dumps({
+                        "detections": detections, "frame_size": [width, height], "diagnostics": diagnostics,
+                    }).encode(),
                     headers={"Content-Type": "application/json"}, method="PUT",
                 )
                 with urlopen(request, timeout=5):
                     pass
                 processed[device] = {
                     "capture_id": capture_id, "width": width, "height": height, "boxes": detections,
-                    "scores": scores, "score_floor": DIAGNOSTIC_CONFIDENCE,
-                    "sighting_threshold": SIGHTING_CONFIDENCE,
+                    **diagnostics,
                 }
                 logging.info("%s %s %.2fs %s", device, capture_id, time.monotonic() - started, detections)
             except Exception:
