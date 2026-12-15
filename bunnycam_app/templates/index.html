@@ -326,7 +326,7 @@
       }
       sightingCtx.textAlign='center';sightingCtx.textBaseline='top';
       for(let tick=0;tick<=4;tick++){
-        const hour=xAxisLimitHours*(1-tick/4);
+        const hour=xAxisLimitHours*tick/4;
         const x=plot.left+plotWidth*tick/4;
         sightingCtx.strokeStyle=grid;sightingCtx.beginPath();sightingCtx.moveTo(x,plot.top);sightingCtx.lineTo(x,plot.bottom);sightingCtx.stroke();
         sightingCtx.fillStyle=muted;sightingCtx.fillText(hour===0?'Now':`${hour} hrs ago`,x,plot.bottom+10);
@@ -335,7 +335,7 @@
         visibleVisits.forEach(visit=>{
           const marker = rabbitMarkers[visit.rabbit_id];
           if (!marker) return;
-          const x=plot.right-plotWidth*visit.age_seconds/(xAxisLimitHours*3600);
+          const x=plot.left+plotWidth*visit.age_seconds/(xAxisLimitHours*3600);
           const y=plot.bottom-plotHeight*Math.min(visit.duration_seconds/60,maxMinutes)/maxMinutes;
           const icon = 30;
           sightingCtx.save();sightingCtx.beginPath();sightingCtx.arc(x,y,icon/2+2,0,Math.PI*2);sightingCtx.fillStyle='white';sightingCtx.fill();sightingCtx.clip();
@@ -388,7 +388,7 @@
       const maxMinutes=Math.max(5,Math.ceil(maxDuration/60/5)*5);
       let nearest=null,distance=Infinity;
       for(const visit of visibleVisits){
-        const x=plot.right-(plot.right-plot.left)*visit.age_seconds/(xAxisLimitHours*3600);
+        const x=plot.left+(plot.right-plot.left)*visit.age_seconds/(xAxisLimitHours*3600);
         const y=plot.bottom-(plot.bottom-plot.top)*Math.min(visit.duration_seconds/60,maxMinutes)/maxMinutes;
         const d=Math.hypot(event.clientX-rect.left-x,event.clientY-rect.top-y);
         if(d<distance){nearest=visit;distance=d}
