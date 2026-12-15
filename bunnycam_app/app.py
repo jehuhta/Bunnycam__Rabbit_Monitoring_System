@@ -69,6 +69,10 @@ DEFAULT_CAMERA_PROFILE = {
     "extended_visit_seconds": 1200,
     "overstay_enabled": False,
     "overstay_visit_seconds": 1800,
+    "preview_color_enabled": False,
+    "preview_red_percent": 100,
+    "preview_green_percent": 94,
+    "preview_blue_percent": 106,
 }
 
 DATA_DIR.mkdir(parents=True, exist_ok=True)
@@ -1237,7 +1241,7 @@ async def save_settings(request: Request):
         if device_id not in current["camera_profiles"] or not isinstance(profile, dict):
             raise HTTPException(status_code=422, detail="Settings must belong to a known camera")
         clean_profile = {}
-        for key in ("quiet_enabled",):
+        for key in ("quiet_enabled", "preview_color_enabled"):
             if key in profile:
                 if not isinstance(profile[key], bool):
                     raise HTTPException(status_code=422, detail=f"{key} must be true or false")
@@ -1256,6 +1260,9 @@ async def save_settings(request: Request):
             ("brief_visit_seconds", 1, 3600),
             ("extended_visit_seconds", 2, 7200),
             ("overstay_visit_seconds", 3, 14400),
+            ("preview_red_percent", 50, 150),
+            ("preview_green_percent", 50, 150),
+            ("preview_blue_percent", 50, 150),
         ):
             if key in profile:
                 value = profile[key]

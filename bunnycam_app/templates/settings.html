@@ -176,6 +176,17 @@
               <label class="camera-setting"><span>Overstay after</span> <span class="duration-input"><input type="number" data-overstay-seconds min="3" max="14400" value="{{ profile.overstay_visit_seconds }}"> <span>sec</span></span></label>
             </fieldset>
             <p class="muted">Visit labels and overstay warnings are planned for the full detector.</p>
+            <fieldset class="camera-options">
+              <legend>Preview color</legend>
+              <label class="camera-setting-toggle"><span>Enable color correction</span><input type="checkbox" data-preview-color {% if profile.preview_color_enabled %}checked{% endif %}></label>
+              {% for channel in ('red', 'green', 'blue') %}
+              <label class="camera-setting"><span>{{ channel|capitalize }}</span>
+                <span class="duration-input"><input type="number" min="50" max="150" step="1" required
+                  data-preview-channel="{{ channel }}" value="{{ profile['preview_' ~ channel ~ '_percent'] }}"> <span>%</span></span>
+              </label>
+              {% endfor %}
+              <p class="muted">Applies to the dashboard preview. 100% leaves a color channel as captured.</p>
+            </fieldset>
           </section>
           {% endfor %}
         </div>
@@ -324,7 +335,11 @@
           brief_visit_seconds:Number(box.querySelector('[data-brief-seconds]').value),
           extended_visit_seconds:Number(box.querySelector('[data-extended-seconds]').value),
           overstay_enabled:box.querySelector('[data-overstay-enabled]').checked,
-          overstay_visit_seconds:Number(box.querySelector('[data-overstay-seconds]').value)
+          overstay_visit_seconds:Number(box.querySelector('[data-overstay-seconds]').value),
+          preview_color_enabled:box.querySelector('[data-preview-color]').checked,
+          preview_red_percent:Number(box.querySelector('[data-preview-channel="red"]').value),
+          preview_green_percent:Number(box.querySelector('[data-preview-channel="green"]').value),
+          preview_blue_percent:Number(box.querySelector('[data-preview-channel="blue"]').value)
         };
       });
       document.querySelectorAll('[data-rabbit-profile]').forEach(box=>{
