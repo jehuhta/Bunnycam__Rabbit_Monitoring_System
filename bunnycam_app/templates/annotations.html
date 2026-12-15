@@ -279,7 +279,9 @@
   </main>
   <footer>YOLO exports are separate for each camera. This page refreshes periodically while new frames are collected.</footer>
   <script>
-    const rangeFields = document.querySelector('#annotation-filters').elements;
+    const filterForm = document.querySelector('#annotation-filters');
+    const rangeFields = filterForm.elements;
+    rangeFields.namedItem('device').addEventListener('change', () => filterForm.requestSubmit());
     const dateFormatter = new Intl.DateTimeFormat('sv-SE', {
       timeZone: {{ settings.timezone|tojson }}, year:'numeric', month:'2-digit',
       day:'2-digit', hour:'2-digit', minute:'2-digit', hourCycle:'h23',
