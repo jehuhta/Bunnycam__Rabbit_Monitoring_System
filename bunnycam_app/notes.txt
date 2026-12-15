@@ -55,6 +55,7 @@ Desktop training kit
 ESP32 camera color cast
 ----------------------
 - The DFRobot DFR1154 V1.1 uses an IR-sensitive OV3660 with a separate onboard IR illuminator. The green cast could come from the module or its lens and color processing, the lighting, or firmware settings. We have not isolated the cause.
+- The green cast was also visible in dark frames with the room lights off. That makes room-light color alone less likely. The DFRobot timed-photo example uses the same 20 MHz XCLK, and the board specifies a 5 V USB-C input. Supply stability under load and signal quality have not been measured.
 - The checked-in capture sketch initializes the OV3660 at saturation -2, but restores the first calibration preset (auto white balance, saturation 0) before normal uploads. In previous comparisons the fixed white-balance presets looked greener than auto. Espressif's OV3660 example uses saturation -2 to tame oversaturation.
 - First, use the spare camera for a controlled comparison. Under the same room light and framing, with the onboard IR illuminator explicitly off, photograph a matte gray card with auto white balance at saturation 0 and -2. Let the settings settle and compare several frames per setting.
 - If the cast persists, try a per-camera RGB correction on the dashboard preview. Tune it against the neutral card, keep the original JPEGs, and keep the detector and training inputs consistent.
