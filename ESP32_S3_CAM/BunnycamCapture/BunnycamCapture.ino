@@ -32,13 +32,21 @@ constexpr ColorTestPreset COLOR_TEST_PRESETS[] = {
     {1, 0, "cal_sunny"},
     {2, 0, "cal_cloudy"},
 };
+#if !defined(BUNNYCAM_COLOR_CALIBRATION)
 constexpr size_t COLOR_TEST_PRESET_COUNT =
     sizeof(COLOR_TEST_PRESETS) / sizeof(COLOR_TEST_PRESETS[0]);
 size_t colorTestIndex = 0;
 bool colorTestFinished = false;
+#endif
 
 // DFRobot's onboard camera LED is GPIO3. Keep it in one state for every frame.
 constexpr int CAMERA_LED_PIN = 3;
+
+#if defined(BUNNYCAM_COLOR_CALIBRATION)
+constexpr int CAMERA_IR_PIN = 47;
+constexpr uint32_t DARK_CHANGEOVER_MS = 90000;
+constexpr int CALIBRATION_PAIRS = 3;
+#endif
 
 // DFR1154 camera pin definitions.
 constexpr int PWDN_GPIO_NUM = -1;
@@ -225,12 +233,53 @@ void applyColorTestPreset(const ColorTestPreset &preset) {
   Serial.printf("Color comparison: %s\n", preset.tag);
 }
 
+#if defined(BUNNYCAM_COLOR_CALIBRATION)
+void captureCalibrationPairs(const char *normalTag, const char *reducedTag) {
+  const ColorTestPreset presets[] = {{0, 0, normalTag}, {0, -2, reducedTag}};
+  for (int pair = 0; pair < CALIBRATION_PAIRS; ++pair) {
+    for (const ColorTestPreset &preset : presets) {
+      applyColorTestPreset(preset);
+      delay(WB_SETTLE_MS);
+      // Flush queued frames captured before the sensor settings changed.
+      for (int i = 0; i < 2; ++i) {
+        camera_fb_t *stale = esp_camera_fb_get();
+        if (stale) {
+          esp_camera_fb_return(stale);
+        }
+      }
+      captureAndSend(preset.tag);
+    }
+  }
+}
+
+void runColorCalibration() {
+  Serial.println("Color check: keep room lights on during the initial 120-second wait.");
+  delay(WB_CALIBRATION_START_DELAY_MS);
+  digitalWrite(CAMERA_LED_PIN, LOW);
+  captureCalibrationPairs("cal_lit_sat0", "cal_lit_sat_m2");
+
+  digitalWrite(CAMERA_LED_PIN, HIGH);
+  Serial.println("Lit captures complete. Turn room lights off now. Dark captures begin in 90 seconds.");
+  delay(DARK_CHANGEOVER_MS);
+  digitalWrite(CAMERA_LED_PIN, LOW);
+  captureCalibrationPairs("cal_dark_sat0", "cal_dark_sat_m2");
+
+  applyColorTestPreset(COLOR_TEST_PRESETS[0]);
+  digitalWrite(CAMERA_LED_PIN, HIGH);
+  Serial.println("Color check complete. Regular uploads resumed; IR remains off.");
+}
+#endif
+
 }  // namespace
 
 void setup() {
   Serial.begin(115200);
   delay(1000);
 
+#if defined(BUNNYCAM_COLOR_CALIBRATION)
+  pinMode(CAMERA_IR_PIN, OUTPUT);
+  digitalWrite(CAMERA_IR_PIN, LOW);
+#endif
   pinMode(CAMERA_LED_PIN, OUTPUT);
   digitalWrite(CAMERA_LED_PIN, HIGH);
 
@@ -244,11 +293,16 @@ void setup() {
   WiFi.setSleep(false);
   scanConfiguredNetwork();
   connectWiFi();
+#if defined(BUNNYCAM_COLOR_CALIBRATION)
+  runColorCalibration();
+#else
   Serial.println("Color comparison starts in 120 seconds; return camera to its lit position");
   delay(WB_CALIBRATION_START_DELAY_MS);
+#endif
 }
 
 void loop() {
+#if !defined(BUNNYCAM_COLOR_CALIBRATION)
   if (!colorTestFinished && colorTestIndex < COLOR_TEST_PRESET_COUNT) {
     const ColorTestPreset &preset = COLOR_TEST_PRESETS[colorTestIndex++];
     applyColorTestPreset(preset);
@@ -261,6 +315,7 @@ void loop() {
     applyColorTestPreset(COLOR_TEST_PRESETS[0]);
     colorTestFinished = true;
   }
+#endif
 
   captureAndSend("sample");
   delay(CAPTURE_INTERVAL_MS);
