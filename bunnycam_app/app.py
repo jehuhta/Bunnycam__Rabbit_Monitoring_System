@@ -737,6 +737,10 @@ def annotation_queue(
     if device:
         page_filters["device"] = device
     page_query = urlencode(page_filters)
+    preview_filter_ids = {
+        device_id: f"annotation-color-{index}"
+        for index, device_id in enumerate(settings["camera_profiles"], 1)
+    }
 
     return templates.TemplateResponse(
         request=request,
@@ -750,6 +754,7 @@ def annotation_queue(
             "device": device,
             "counts": {key: counts.get(key, 0) for key in ("new", "keep", "discard")},
             "settings": settings,
+            "preview_filter_ids": preview_filter_ids,
             "cameras": cameras,
             "dataset_stats": dataset_stats,
             "model_overlays": overlays,
@@ -819,6 +824,10 @@ def annotate_page(
     def frame_url(frame_id):
         return f"/annotate/{frame_id}?{query_string}"
 
+    preview_filter_ids = {
+        device_id: f"annotation-color-{profile_index}"
+        for profile_index, device_id in enumerate(settings["camera_profiles"], 1)
+    }
     frames = {}
     for position, frame_id in enumerate(window_ids, window_start):
         row = frame_rows.get(frame_id)
@@ -838,6 +847,8 @@ def annotate_page(
             "annotated": row["updated_at"] is not None,
             "model_boxes": overlay.get("boxes", []),
             "review_state": row["review_state"],
+            "preview_color_enabled": settings["camera_profiles"].get(row["device_id"], {}).get("preview_color_enabled", False),
+            "preview_filter_id": preview_filter_ids.get(row["device_id"]),
         }
     if capture_id not in frames:
         raise HTTPException(404, "Image not found")
@@ -847,7 +858,8 @@ def annotate_page(
     return templates.TemplateResponse(
         request=request,
         name="annotate.html",
-        context={"capture": capture, "batch": batch},
+        context={"capture": capture, "batch": batch, "settings": settings,
+                 "preview_filter_ids": preview_filter_ids},
     )
 
 

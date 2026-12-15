@@ -85,6 +85,19 @@
   </style>
 </head>
 <body>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+    {% for device_id, profile in settings.camera_profiles.items() %}
+    {% if profile.preview_color_enabled %}
+    <filter id="{{ preview_filter_ids[device_id] }}" color-interpolation-filters="sRGB">
+      <feComponentTransfer>
+        <feFuncR type="linear" slope="{{ profile.preview_red_percent / 100 }}"/>
+        <feFuncG type="linear" slope="{{ profile.preview_green_percent / 100 }}"/>
+        <feFuncB type="linear" slope="{{ profile.preview_blue_percent / 100 }}"/>
+      </feComponentTransfer>
+    </filter>
+    {% endif %}
+    {% endfor %}
+  </defs></svg>
   <header>
     <div><h1>Bunnycam</h1><p class="muted">Frame labeling and dataset export</p></div>
     <div class="topline">
@@ -177,7 +190,8 @@
         {% for capture in captures %}
         <article class="capture" data-capture-id="{{ capture.id }}">
           <div class="queue-preview">
-            <img src="/images/{{ capture.id }}" alt="Frame received {{ capture.received_at }}" loading="lazy">
+            {% set profile = settings.camera_profiles.get(capture.device_id, {}) %}
+            <img src="/images/{{ capture.id }}" alt="Frame received {{ capture.received_at }}" loading="lazy"{% if profile.preview_color_enabled %} style="filter:url(#{{ preview_filter_ids[capture.device_id] }})"{% endif %}>
             {% set overlay = model_overlays.get(capture.id) %}
             {% if overlay and overlay.boxes %}
             <svg viewBox="0 0 {{ overlay.width }} {{ overlay.height }}" aria-hidden="true">

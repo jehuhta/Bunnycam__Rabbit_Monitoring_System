@@ -36,6 +36,19 @@
   </style>
 </head>
 <body tabindex="-1">
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+    {% for device_id, profile in settings.camera_profiles.items() %}
+    {% if profile.preview_color_enabled %}
+    <filter id="{{ preview_filter_ids[device_id] }}" color-interpolation-filters="sRGB">
+      <feComponentTransfer>
+        <feFuncR type="linear" slope="{{ profile.preview_red_percent / 100 }}"/>
+        <feFuncG type="linear" slope="{{ profile.preview_green_percent / 100 }}"/>
+        <feFuncB type="linear" slope="{{ profile.preview_blue_percent / 100 }}"/>
+      </feComponentTransfer>
+    </filter>
+    {% endif %}
+    {% endfor %}
+  </defs></svg>
   <header><nav aria-label="Main tabs"><a href="/">Dashboard</a><a href="/annotations">Annotations</a><a href="/settings">Settings</a></nav><a id="back-to-queue" href="{{ batch.queue_url }}">← Back to annotation queue</a><h1>Label this frame</h1>
     <p id="frame-caption">{{ batch.frames[batch.current].caption }}</p>
   </header>
@@ -56,7 +69,8 @@
     </div>
     <p class="muted" style="margin-top:.6rem"><kbd>1</kbd> Aune · <kbd>2</kbd> Dippi · LMB drag draws a box · <kbd>R</kbd> Reset · <kbd>Space</kbd> Save &amp; next · <kbd>E</kbd> Discard &amp; next · <kbd>←</kbd>/<kbd>→</kbd> previous/next</p>
     <label><input id="show-model-boxes" type="checkbox" checked> Show model boxes</label>
-    <div class="stage"><img id="frame" src="/images/{{ capture.id }}" alt="Frame to annotate"><canvas id="overlay" aria-label="Draw rabbit bounding boxes"></canvas></div>
+    {% set profile = settings.camera_profiles.get(capture.device_id, {}) %}
+    <div class="stage"><img id="frame" src="/images/{{ capture.id }}" alt="Frame to annotate"{% if profile.preview_color_enabled %} style="filter:url(#{{ preview_filter_ids[capture.device_id] }})"{% endif %}><canvas id="overlay" aria-label="Draw rabbit bounding boxes"></canvas></div>
     <input id="keyboard-capture" class="keyboard-capture" type="text" autocomplete="off" tabindex="-1" aria-label="Keyboard shortcut input">
     <div id="message" class="message" role="status"></div>
     <div><span id="write-status" class="message" role="status"></span>
@@ -68,6 +82,11 @@
     let frames = batch.frames;
     let current = frames[batch.current];
     let image = document.querySelector('#frame');
+    function setPreviewColor(target, frame) {
+      target.style.filter = frame.preview_color_enabled && frame.preview_filter_id
+        ? `url(#${frame.preview_filter_id})` : 'none';
+    }
+    setPreviewColor(image, current);
     const canvas = document.querySelector('#overlay');
     const keyboardCapture = document.querySelector('#keyboard-capture');
     const ctx = canvas.getContext('2d');
@@ -295,6 +314,7 @@
       const loaded = new Image();
       loaded.id = 'frame';
       loaded.alt = 'Frame to annotate';
+      setPreviewColor(loaded, frame);
       loaded.src = `/images/${encodeURIComponent(frame.id)}`;
       await loaded.decode();
       image.replaceWith(loaded);

@@ -14,14 +14,15 @@ namespace {
 constexpr uint32_t CAPTURE_INTERVAL_MS = 30000;
 constexpr uint32_t WIFI_CONNECT_TIMEOUT_MS = 15000;
 constexpr size_t MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
-constexpr uint32_t WB_CALIBRATION_START_DELAY_MS = 120000;
-constexpr uint32_t WB_SETTLE_MS = 1200;
-
 struct ColorTestPreset {
   int wbMode;
   int saturation;
   const char *tag;
 };
+
+#if defined(BUNNYCAM_COLOR_CALIBRATION)
+constexpr uint32_t WB_CALIBRATION_START_DELAY_MS = 120000;
+constexpr uint32_t WB_SETTLE_MS = 1200;
 
 constexpr ColorTestPreset COLOR_TEST_PRESETS[] = {
     {0, 0, "cal_auto"},
@@ -32,11 +33,6 @@ constexpr ColorTestPreset COLOR_TEST_PRESETS[] = {
     {1, 0, "cal_sunny"},
     {2, 0, "cal_cloudy"},
 };
-#if !defined(BUNNYCAM_COLOR_CALIBRATION)
-constexpr size_t COLOR_TEST_PRESET_COUNT =
-    sizeof(COLOR_TEST_PRESETS) / sizeof(COLOR_TEST_PRESETS[0]);
-size_t colorTestIndex = 0;
-bool colorTestFinished = false;
 #endif
 
 // DFRobot's onboard camera LED is GPIO3. Keep it in one state for every frame.
@@ -214,6 +210,7 @@ void captureAndSend(const char *imageType) {
   esp_camera_fb_return(frame);
 }
 
+#if defined(BUNNYCAM_COLOR_CALIBRATION)
 void applyColorTestPreset(const ColorTestPreset &preset) {
   sensor_t *sensor = esp_camera_sensor_get();
   if (!sensor) {
@@ -233,7 +230,6 @@ void applyColorTestPreset(const ColorTestPreset &preset) {
   Serial.printf("Color comparison: %s\n", preset.tag);
 }
 
-#if defined(BUNNYCAM_COLOR_CALIBRATION)
 void captureCalibrationPairs(const char *normalTag, const char *reducedTag) {
   const ColorTestPreset presets[] = {{0, 0, normalTag}, {0, -2, reducedTag}};
   for (int pair = 0; pair < CALIBRATION_PAIRS; ++pair) {
@@ -295,28 +291,10 @@ void setup() {
   connectWiFi();
 #if defined(BUNNYCAM_COLOR_CALIBRATION)
   runColorCalibration();
-#else
-  Serial.println("Color comparison starts in 120 seconds; return camera to its lit position");
-  delay(WB_CALIBRATION_START_DELAY_MS);
 #endif
 }
 
 void loop() {
-#if !defined(BUNNYCAM_COLOR_CALIBRATION)
-  if (!colorTestFinished && colorTestIndex < COLOR_TEST_PRESET_COUNT) {
-    const ColorTestPreset &preset = COLOR_TEST_PRESETS[colorTestIndex++];
-    applyColorTestPreset(preset);
-    delay(WB_SETTLE_MS);
-    captureAndSend(preset.tag);
-    return;
-  }
-
-  if (!colorTestFinished) {
-    applyColorTestPreset(COLOR_TEST_PRESETS[0]);
-    colorTestFinished = true;
-  }
-#endif
-
   captureAndSend("sample");
   delay(CAPTURE_INTERVAL_MS);
 }
