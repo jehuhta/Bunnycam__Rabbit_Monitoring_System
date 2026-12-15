@@ -1041,7 +1041,8 @@ def export_dataset(request: Request, device: str, kit: bool = False):
                 "The split is deterministic by image ID; review it for near-duplicate frames before training.\n\n"
                 + (
                     "For desktop training on Linux, unzip the archive and run bash train.sh from the extracted folder.\n"
-                    "Training outputs go under model/. The launcher asks before installing dependencies.\n\n"
+                    "Training outputs go under model/. The launcher asks before installing dependencies and offers to remove .venv after success.\n"
+                    "To reuse the workspace, run bash train.sh /path/to/newly-extracted-kit from your original training folder.\n\n"
                     if kit else ""
                 )
                 + "Unzip the archive and open train_bunnycam.ipynb in Jupyter or VS Code. Run the cells in order.\n"

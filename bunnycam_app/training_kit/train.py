@@ -6,6 +6,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+from tempfile import TemporaryDirectory
 
 from config import training_config
 
@@ -13,16 +14,59 @@ from config import training_config
 ROOT = Path(__file__).resolve().parent
 
 
-def read_config() -> dict:
-    return training_config(json.loads((ROOT / "training-config.json").read_text(encoding="utf-8")))
+def read_config(root: Path) -> dict:
+    return training_config(json.loads((root / "training-config.json").read_text(encoding="utf-8")))
 
 
-def check_dataset() -> None:
+def check_dataset(root: Path) -> None:
+    if not (root / "dataset.yaml").is_file():
+        raise ValueError("The training kit is missing dataset.yaml.")
     for split in ("train", "val"):
-        if not any((ROOT / "images" / split).glob("*.jpg")):
+        if not any((root / "images" / split).glob("*.jpg")):
             raise ValueError(f"The {split} split has no pictures. Export a reviewed dataset first.")
-    if not any(label.read_text(encoding="utf-8").strip() for label in (ROOT / "labels" / "train").glob("*.txt")):
+    if not any(label.read_text(encoding="utf-8").strip() for label in (root / "labels" / "train").glob("*.txt")):
         raise ValueError("The training split has no rabbit boxes. Label more rabbit frames and export again.")
+
+
+def refresh_dataset(source: Path) -> None:
+    if source == ROOT or ROOT in source.parents or source in ROOT.parents:
+        raise ValueError("Choose a newly extracted kit in a separate folder.")
+    names = ("images", "labels", "dataset.yaml", "training-config.json")
+    with TemporaryDirectory(prefix=".dataset-refresh-", dir=ROOT) as temp:
+        stage = Path(temp)
+        previous = stage / "previous"
+        previous.mkdir()
+
+        for name in names:
+            item = source / name
+            if item.is_symlink():
+                raise ValueError(f"{name} must be a regular file or directory.")
+            if name in ("images", "labels"):
+                copied = stage / name
+                shutil.copytree(item, copied, symlinks=True)
+                if any(entry.is_symlink() for entry in copied.rglob("*")):
+                    raise ValueError(f"{name} must not contain symbolic links.")
+            else:
+                shutil.copyfile(item, stage / name)
+        read_config(stage)
+        check_dataset(stage)
+
+        backed_up = []
+        installed = []
+        try:
+            for name in names:
+                target = ROOT / name
+                if target.exists() or target.is_symlink():
+                    target.rename(previous / name)
+                    backed_up.append(name)
+                (stage / name).rename(target)
+                installed.append(name)
+        except (OSError, KeyboardInterrupt):
+            for name in reversed(installed):
+                (ROOT / name).rename(stage / name)
+            for name in reversed(backed_up):
+                (previous / name).rename(ROOT / name)
+            raise
 
 
 def train(config: dict) -> None:
@@ -70,12 +114,17 @@ def train(config: dict) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check-config", action="store_true", help="Validate and show the exported settings.")
+    parser.add_argument("--refresh-from", type=Path, help="Replace the dataset and config from an extracted kit.")
     args = parser.parse_args()
     try:
-        config = read_config()
-        check_dataset()
+        source = args.refresh_from.resolve() if args.refresh_from else ROOT
+        config = read_config(source)
+        check_dataset(source)
         if args.check_config:
             print(json.dumps(config, indent=2))
+        elif args.refresh_from:
+            refresh_dataset(source)
+            print("Dataset and training config updated.")
         else:
             train(config)
     except (OSError, ValueError) as error:

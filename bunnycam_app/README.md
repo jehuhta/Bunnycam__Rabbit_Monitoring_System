@@ -35,6 +35,10 @@ In the annotator, `1` selects Aune and `2` selects Dippi; use the left mouse but
 
 Choose **Train a model**, then select a box to configure a YOLO11 starter checkpoint and download a training kit. Extract the ZIP on a Linux desktop with Python 3 and venv support, then run `bash train.sh` from the extracted folder. The launcher prints the settings and asks before creating a local environment or downloading packages and weights. Training runs on that desktop and saves a candidate checkpoint and metrics under `model/`. Ultralytics is version-pinned and the runner records the resolved package versions after training. The kit uses the export's image-based validation split, so compare candidates on separate visits before judging accuracy. The dataset and notebook are also available as a separate download.
 
+After training succeeds, the launcher offers to delete the local `.venv`. Keep it for faster repeat runs, or delete it to reclaim space. Either choice keeps previous models and results.
+
+To train with a new export in the same workspace, extract the new ZIP into a separate folder. From your original training folder, run `bash train.sh "/path/to/newly-extracted-kit"`. After confirmation it replaces the images, labels, dataset YAML, and training config, while preserving the previous runs and any kept environment.
+
 ## Run locally
 
 ```sh
