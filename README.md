@@ -8,20 +8,27 @@ Bunnycam shows when Dippi and Aune last visited either litter box and how long e
 
 *Dashboard preview with illustrated demo frames. The cameras in use send a JPEG about every 30 seconds.*
 
-## Reading a visit
+## What Bunnycam does
 
-Each rabbit has a last-seen timer. On the visit chart, **Now** is at the left. A marker farther right means the visit started longer ago. A higher marker means the camera saw the rabbit over a longer span. A single detected frame appears at zero seconds because it gives only one observation.
+| Watch | Review | Improve |
+| --- | --- | --- |
+| See the latest snapshot and when each rabbit was last detected. | Filter frames by camera, date, recurring hours, or model confidence. | Train on a desktop, upload an ONNX file, and choose a model for each box. |
 
-Bunnycam runs a pilot detector with a selectable checkpoint for each camera. It can miss or misidentify rabbits. Phone notifications are planned.
+The visit chart looks back 4, 8, 12, or 24 hours from **Now** on the left. Marker height shows the observed span between confirmed frames. Switch between **Pixel** and **Classic** rabbit markers independently of the page theme. Bunnycam includes Light, Dark, Catppuccin Mauve, and Retro Pixel themes.
+
+Bunnycam runs a pilot detector that can miss or misidentify rabbits. Phone notifications are planned.
 
 ## From a camera frame to a model
 
-| Review frames on the Pi | Label the rabbits |
-| --- | --- |
-| ![Annotation queue with frame previews and review states](hardware/images/annotation-queue.png) | ![Annotation editor with rabbit bounding boxes](hardware/images/annotator.png) |
-| Filter by camera, time, or confidence to find misses and uncertain detections. | Draw a box around each visible rabbit. Save an empty frame to teach the model what an unoccupied box looks like. |
+![Annotations filters with a date window, overnight slider, and confidence ranges](hardware/images/annotation-filters.png)
 
-Choose **Train a model** to export a labeled dataset for one box. The kit runs on a Linux or Windows desktop. Once the Pi operator approves the resulting checkpoint, select it for that camera in Settings.
+*Drag to draw or move a range, or enter exact values. Daily hours repeat within the selected date window.*
+
+1. **Review and label.** Draw a box around each visible rabbit. Save an empty frame as a negative example.
+2. **Train and evaluate.** Export one camera’s dataset or training kit. Train on Linux, Windows, or in the included notebook. Compare validation scores and check errors on separate visits.
+3. **Deploy.** Upload the kit’s ONNX export in **Settings → Detection model**, assign it to a box, and save.
+
+[See the annotation editor and training instructions](bunnycam_app/README.md#building-a-training-dataset)
 
 ## Camera hardware
 
@@ -33,4 +40,4 @@ The printable enclosure keeps the camera angle repeatable between sessions. Choo
 
 ## Project layout
 
-The [web app](bunnycam_app/README.md) handles JPEG uploads, SQLite metadata, USB image storage, and browser access on the LAN. The [training experiments](runs/detect/) contain earlier model results. The [Node-RED prototype](node_red/) preserves the original dashboard work.
+The [web app](bunnycam_app/README.md) handles JPEG uploads, SQLite metadata, USB image storage, and browser access on the LAN or through Cloudflare Access. The [training experiments](runs/detect/) contain earlier model results. The [Node-RED prototype](node_red/) preserves the original dashboard work.

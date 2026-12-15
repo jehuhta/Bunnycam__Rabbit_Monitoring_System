@@ -8,25 +8,39 @@ The Raspberry Pi receives JPEGs from both cameras, stores frames and labels, and
 | Annotations | Filter by camera, date, recurring hours, or confidence. Review the balance of Dippi, Aune, and empty frames before training. |
 | Settings | Assign models, adjust preview colors, check USB space, and configure sleep hours and image retention. Phone notifications are planned. |
 
-![Annotation editor showing labeled demo rabbits](../hardware/images/annotator.png)
+![Annotations page showing the date, daily-hours, and confidence sliders](../hardware/images/annotation-filters.png)
 
-The dashboard checks for uploads every five seconds. Visits group detections of the same rabbit until a gap exceeds 90 seconds. Marker height shows the observed time between the first and last detected frames.
+**Date and time range** is one continuous window. The slider starts at four days ago and expands when you type a date outside it. **Daily hours** repeats within that window and can cross midnight. Both use the timezone in Settings. Each rabbit’s confidence slider filters recorded model scores. Drag on any track to select a range, drag the highlighted band to move it, then choose **Apply filters**.
+
+The dashboard checks for uploads every five seconds. Visits are tracked separately for each rabbit and camera. A confirmed detection starts or reinforces a visit. Weak scores can sustain it, and roughly 90 seconds of analyzed frames with zero confidence closes it. Camera downtime does not count toward decay. The chart shows the span between confirmed frames, so a single-frame visit appears at zero seconds.
 
 Automatic image cleanup is disabled by default. Settings can expire unreviewed frames by age in days, or delete discarded frames eight hours after discard. Existing discarded frames get an eight-hour grace period from the upgrade. Kept frames and their annotations are exempt. Cleanup runs on save and hourly while the app is running.
 
 ## Building a training dataset
 
-Choose **Annotate** on a captured frame, select Aune or Dippi, and drag a box around each visible rabbit. Saving with no boxes marks a reviewed frame as a negative example and keeps it for training. Discarded frames are excluded from exports. From the Annotations tab, export a ZIP for each camera; it contains `images/train`, `images/val`, `labels/train`, `labels/val`, `dataset.yaml`, a ready-to-run `train_bunnycam.ipynb` notebook, and a README with counts and a sample training command. Open the notebook from the extracted folder and run its cells in order. Empty label files are included for negative examples. The current export uses a deterministic image-ID split for train and validation, so inspect it before training and avoid treating the validation result as final when frames are near-duplicates.
+![Annotation editor with labeled demo rabbits](../hardware/images/annotator.png)
 
-Upload the versioned `.onnx` file from the notebook or desktop training kit in **Settings → Detection model**. Choose it for the camera and save. The app expects the kit’s fixed 640-pixel YOLO11 export with embedded weights and Aune/Dippi labels. Legacy `.pt` checkpoints still require a trusted copy under `bunnycam_app/pilot_weights`.
+Choose **Annotate**, select Aune or Dippi, and drag a box around each visible rabbit. Saving without boxes keeps the frame as a negative example. Exports exclude discarded frames.
 
-For a new Pi installation, install `requirements.txt` in the web environment and `requirements-detector-onnx.txt` in the detector environment alongside its existing Ultralytics dependencies.
+| Shortcut | Action |
+| --- | --- |
+| `1` / `2` | Select Aune / Dippi |
+| `←` / `→` | Move through the current image filter |
+| `R` | Reset boxes |
+| Space | Save and advance |
+| `E` | Discard and advance |
 
-In the annotator, `1` selects Aune and `2` selects Dippi; use the left mouse button to drag a box. `R` resets all boxes, Space saves and advances, and `E` discards and advances. `←` / `→` moves through the current image filter. Matching buttons are also available.
+Each camera’s dataset ZIP includes train and validation images, YOLO labels, `dataset.yaml`, and `train_bunnycam.ipynb`. The notebook includes a validation summary for precision, recall, and mAP as well as an ONNX export cell. Use separate visits or footage from another day to compare models, since neighboring frames can be nearly identical.
+
+### Deploy a model
+
+Upload the versioned `.onnx` from the training kit or notebook in **Settings → Detection model**. Select it for the camera and save. The upload expects a fixed 640-pixel YOLO11 export with embedded weights and two classes, Aune and Dippi.
+
+For trusted legacy `.pt` checkpoints, the web app lists uploads from `BUNNYCAM_DATA_DIR/models`. The same filename must be present in `bunnycam_app/pilot_weights` on the Pi before it is selectable.
 
 ### Desktop training kit
 
-Choose **Train a model**, then select a box to configure a YOLO11 starter checkpoint and download a training kit. Extract the ZIP on a Linux desktop with Python 3 and venv support, then run `bash train.sh` from the extracted folder. The launcher prints the settings and asks before creating a local environment or downloading packages and weights. Training runs on that desktop and saves a candidate checkpoint and metrics under `model/`. Ultralytics is version-pinned and the runner records the resolved package versions after training. The kit uses the export's image-based validation split, so compare candidates on separate visits before judging accuracy. The dataset and notebook are also available as a separate download.
+Choose **Train a model**, then select a box to configure a YOLO11 starter checkpoint and download a training kit. Extract the ZIP on a Linux desktop with Python 3 and venv support, then run `bash train.sh` from the extracted folder. The launcher prints the settings and asks before creating a local environment or downloading packages and weights. Training runs on that desktop and saves a candidate checkpoint, an uploadable ONNX file, and metrics under `model/`. Ultralytics is version-pinned and the runner records the resolved package versions after training. The kit uses the export's image-based validation split, so compare candidates on separate visits before judging accuracy. The dataset and notebook are also available as a separate download.
 
 For Windows, select **Windows (64-bit)** in the training form. Install 64-bit Python 3.10–3.13, extract the ZIP, and run `py -3.12 launch_training.py` from Windows Terminal if using Python 3.12. The launcher runs Python directly inside its own local environment. **Automatic** uses the CPU build on Windows. Select **NVIDIA GPU** for the CUDA 12.8 build with a compatible NVIDIA driver. To reuse a Windows workspace, pass the newly extracted kit path as an argument to the launcher.
 
@@ -50,6 +64,12 @@ The app stores images and its SQLite database under `BUNNYCAM_DATA_DIR`, default
 
 The upload endpoint has a 10 MiB limit and accepts JPEG only. Keep the port on the home LAN; do not expose it directly to the internet. For remote use, put the website behind the configured Cloudflare Access policy.
 
+## Raspberry Pi services
+
+Use separate Python environments for the [web service](deploy/bunnycam-web.service) and the [detector](deploy/bunnycam-pilot.service). Install `requirements.txt` for the web app and `requirements-detector-onnx.txt` alongside Ultralytics in the detector environment. Configure both services with the same `BUNNYCAM_DATA_DIR`.
+
 ## Cloudflare Tunnel
 
-The Pi can run a locally-managed `cloudflared` tunnel using the user-level unit in `deploy/cloudflared-dataset.service`. The unit reads `/home/bunnycam/.cloudflared/config.yml`, which contains the tunnel UUID, local ingress rules, and path to the tunnel-specific credential JSON. Keep the credential and account certificate private and do not commit them. For `datasets.bunnycam.org`, create an Access application with the desired email policy before adding the DNS route.
+The deployed hostname is `bunnycam.org`. One hostname rule forwards the dashboard, `/annotations`, `/settings`, and the app’s API to port 8081 on the Pi. Protect the entire hostname with a Cloudflare Access email policy before forwarding traffic to Bunnycam.
+
+The example [tunnel service](deploy/cloudflared-dataset.service) uses `~/.cloudflared/config.yml` for the tunnel ID, credential path, and ingress rules. Keep the tunnel credentials and Cloudflare account certificate private.

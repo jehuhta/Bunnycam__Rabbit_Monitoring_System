@@ -31,6 +31,18 @@ For a fixed installation, print `fixed_bracket` and assemble it with the rear ca
 
 The case is closed except for the camera aperture and one USB-C opening. Set `usb_side` to `"north"`, `"south"`, `"east"`, or `"west"` to put that opening on the board edge where the USB-C connector sits. Orient the board accordingly before assembly. Buttons and microSD are enclosed.
 
+## Enclosure and fasteners
+
+![Rear enclosure showing the board mounts, USB-C opening, and hinge ears](images/enclosure-rear.png)
+
+| Location | Hardware |
+| --- | --- |
+| Wall plate | Four 4.5 mm screws |
+| Board | Four M2 × 14 mm screws |
+| Front cover | Four M2.5 × 6 mm screws |
+| Pivots | Two M4 screws, washers, and captive nuts |
+| Angle locks | Two M3 × 14 mm screws, washers, and nuts |
+
 ## Export and print
 
 In OpenSCAD, set `part` to `"fit_test"`, `"rear"`, `"cover"`, `"bracket"`, or `"fixed_bracket"`, render with F6, and export each as STL. CLI commands:
