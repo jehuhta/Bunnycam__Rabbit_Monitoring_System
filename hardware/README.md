@@ -2,6 +2,17 @@
 
 `esp32_s3_ai_cam_v1_1_enclosure.scad` models a closed case and adjustable wall bracket for the DFRobot DFR1154 ESP32-S3 AI Camera V1.1. The board is 42 × 42 mm with a 35 mm mounting-hole pattern. See [DFRobot's reference](https://wiki.dfrobot.com/dfr1154/) and [dimension drawing](https://dfimg.dfrobot.com/wiki/21147/DFR1154_esp32-s3-ai-camera-module_dimension_v1.pdf).
 
+## Choose a mount
+
+| Adjustable bracket | Fixed bracket |
+| --- | --- |
+| ![Adjustable bracket and camera enclosure](images/adjustable-mount.png) | ![Fixed downward camera mount](images/fixed-down-mount.png) |
+| Five indexed positions from 0° to 40° in 10° steps. | A compact bracket for a repeatable 20° downward view. |
+
+Both brackets use the same rear housing and front cover. Start with the fit gauge to check your board before printing the full enclosure.
+
+[Printable STL files](stl/) · [OpenSCAD source](esp32_s3_ai_cam_v1_1_enclosure.scad)
+
 ## Parts and angle adjustment
 
 - `rear`: board housing with indexed hinge sectors.

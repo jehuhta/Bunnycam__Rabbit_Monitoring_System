@@ -1,25 +1,16 @@
-# Bunnycam Rabbit Monitor
+# Bunnycam web app
 
-A small Raspberry Pi web app for receiving ESP32 JPEG frames, checking camera and storage health, and reviewing frames for a future labeled dataset. It uses FastAPI, SQLite, and Pillow. Rabbit detection and alerts are not connected yet; the dashboard labels those values as unavailable rather than guessing.
+The Raspberry Pi receives JPEGs from both cameras, stores frames and labels, and runs an approved detector for each box. The browser provides three views.
 
-## Dashboard features
+| View | What you can do |
+| --- | --- |
+| Dashboard | Check camera freshness, each rabbit’s last sighting, and visits over the past 4, 8, 12, or 24 hours. |
+| Annotations | Filter by camera, date, recurring hours, or confidence. Review the balance of Dippi, Aune, and empty frames before training. |
+| Settings | Assign models, adjust preview colors, check USB space, and configure sleep hours and image retention. Phone notifications are planned. |
 
-- Dashboard, Annotations, and Settings tabs for camera/sighting status, frame review/balance, and app preferences.
-- Auto-updating latest-frame previews and upload freshness for each camera; the dashboard checks for new frames every 5 seconds. The current ESP32 firmware sends stills about every 30 seconds, so previews are refreshed snapshots rather than continuous video.
-- Per-rabbit last-seen timers and warning/alert colors and thresholds. The detector is not connected yet; a future detector can report sightings to `PUT /api/captures/{capture_id}/detections`.
-- The annotation queue summarizes kept reviewed frames with Aune, Dippi, and empty-frame counts, including a per-camera filter. Frames with both rabbits count in each rabbit total; unlabeled kept frames are reported separately.
-- USB/filesystem capacity, free space, mount point, and a configurable low-space warning threshold.
-- Per-box display names, quiet-hour preferences, and brief, extended, and optional overstay thresholds in seconds.
-- Per-rabbit warning and alert durations and color choices. Phone notification delivery is not connected; ntfy is planned for after the detector is ready.
-- Keep/discard review queue for collected images.
-- Manual Aune/Dippi bounding-box labeling and camera-specific YOLO dataset export.
-- Versioned `.pt` model upload and selection from the dashboard. The selected checkpoint is stored for the future detector; inference is not connected yet.
+![Annotation editor showing labeled demo rabbits](../hardware/images/annotator.png)
 
-Catppuccin Mauve is the default theme; Light and Dark are also available. Theme choice is saved in the browser.
-
-Quiet hours, visit thresholds, overstay preferences, and rabbit warning/alert thresholds are saved settings for the future detection and alert system. Dashboard sighting timers stay empty until a detector posts results. Phone notifications are not configured yet.
-
-The dashboard also groups detector frames into visit sessions (90 seconds between frames starts a new visit) and plots visits from the previous 30 days by local start time and observed duration. A single-frame visit has a zero-second observed span. The chart remains empty until sightings are recorded.
+The dashboard checks for uploads every five seconds. Visits group detections of the same rabbit until a gap exceeds 90 seconds. Marker height shows the observed time between the first and last detected frames.
 
 Automatic image cleanup is disabled by default. Settings can expire unreviewed frames by age in days, or delete discarded frames eight hours after discard. Existing discarded frames get an eight-hour grace period from the upgrade. Kept frames and their annotations are exempt. Cleanup runs on save and hourly while the app is running.
 
@@ -44,13 +35,14 @@ To train with a new export in the same workspace, extract the new ZIP into a sep
 ## Run locally
 
 ```sh
+cd bunnycam_app  # from the repository root
 python3 -m venv .venv
 . .venv/bin/activate
 pip install -r requirements.txt
 uvicorn app:app --host 0.0.0.0 --port 8081
 ```
 
-Open `http://<pi-address>:8081/` on the LAN or use `https://bunnycam.org/images` through Cloudflare Access. The current ESP32 sketch can post to `http://<pi-address>:8081/upload?type=normal`; it sends the JPEG as the raw request body. Set `device` in the query string to identify the camera, for example `?type=normal&device=camera1`.
+Open `http://<pi-address>:8081/` on the LAN. The current ESP32 sketch can post to `http://<pi-address>:8081/upload?type=sample`; it sends the JPEG as the raw request body. Set `device` in the query string to identify the camera, for example `?type=sample&device=bunnycam-cam-1`.
 
 The app stores images and its SQLite database under `BUNNYCAM_DATA_DIR`, defaulting to `bunnycam_app/data`. A systemd service should set this to a persistent path on the USB drive. Storage health reports the filesystem containing this data directory.
 
