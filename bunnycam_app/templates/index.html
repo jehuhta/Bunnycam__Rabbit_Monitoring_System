@@ -464,7 +464,8 @@
     sightingCanvas.addEventListener('click', event => {
       const visit = visitAtPointer(event);
       if (visit?.start_capture_id) {
-        window.location.assign(`/annotate/${encodeURIComponent(visit.start_capture_id)}`);
+        const filters = new URLSearchParams({device: visit.device_id});
+        window.location.assign(`/annotate/${encodeURIComponent(visit.start_capture_id)}?${filters}`);
       }
     });
     refreshSightings();setInterval(refreshSightings,30000);
