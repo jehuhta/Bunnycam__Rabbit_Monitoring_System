@@ -51,3 +51,12 @@ Desktop training kit
 - Save the candidate checkpoint, resolved training config, and validation results in a model/ folder beside the dataset. Use separate visits for validation once the exporter can split by visit.
 - The Pi handles capture, labeling, export, and inference. The desktop runs training in its own environment. The app can guide the user through the workflow, and a paired desktop companion could later automate transfers and report progress.
 - Keep installing a trained candidate on the Pi a separate user action after comparison. Preserve the previous model for rollback.
+
+ESP32 camera color cast
+----------------------
+- The DFRobot DFR1154 V1.1 uses an IR-sensitive OV3660 with a separate onboard IR illuminator. The green cast could come from the module or its lens and color processing, the lighting, or firmware settings. We have not isolated the cause.
+- The checked-in capture sketch initializes the OV3660 at saturation -2, but restores the first calibration preset (auto white balance, saturation 0) before normal uploads. In previous comparisons the fixed white-balance presets looked greener than auto. Espressif's OV3660 example uses saturation -2 to tame oversaturation.
+- First, use the spare camera for a controlled comparison. Under the same room light and framing, with the onboard IR illuminator explicitly off, photograph a matte gray card with auto white balance at saturation 0 and -2. Let the settings settle and compare several frames per setting.
+- If the cast persists, try a per-camera RGB correction on the dashboard preview. Tune it against the neutral card, keep the original JPEGs, and keep the detector and training inputs consistent.
+- If both approaches leave the image quality unsatisfactory and the pilot continues to show promise, compare a better visible-light camera under the same conditions before replacing both modules. Check color, detail, and detector performance on fresh frames from the replacement camera.
+- References: https://wiki.dfrobot.com/dfr1154/ and https://github.com/espressif/arduino-esp32/blob/master/libraries/ESP32/examples/Camera/CameraWebServer/CameraWebServer.ino
