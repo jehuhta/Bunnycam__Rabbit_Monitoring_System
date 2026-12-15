@@ -955,14 +955,19 @@ def train_model_page(request: Request, device: str = ""):
 
 
 @app.get("/datasets/export")
-def export_dataset(request: Request, device: str, kit: bool = False):
+def export_dataset(
+    request: Request,
+    device: str,
+    kit: bool = False,
+    platform: Literal["linux", "windows"] = "linux",
+):
     device_id = export_device_id(device)
     config = None
     if kit:
         try:
             options = {
                 key: value for key, value in request.query_params.items()
-                if key not in {"device", "kit", "device_preference"}
+                if key not in {"device", "kit", "device_preference", "platform"}
             }
             options["device"] = request.query_params.get("device_preference", "auto")
             config = training_config(options)
@@ -1006,6 +1011,13 @@ def export_dataset(request: Request, device: str, kit: bool = False):
         splits["val"].append(splits["train"].pop())
         splits["train"].append(positive)
 
+    launcher = "launch_training.py" if platform == "windows" else "train.sh"
+    launch_command = "py -3.12 launch_training.py" if platform == "windows" else "bash train.sh"
+    desktop_requirement = (
+        "Use 64-bit Python 3.10–3.13 on Windows. The example uses Python 3.12. "
+        "Automatic uses the CPU build. Select NVIDIA GPU for CUDA 12.8 with a compatible driver.\n"
+        if platform == "windows" else "Use Python 3 with venv support on Linux.\n"
+    )
     temp = tempfile.NamedTemporaryFile(prefix="bunnycam-dataset-", suffix=".zip", delete=False)
     archive_path = temp.name
     temp.close()
@@ -1028,7 +1040,7 @@ def export_dataset(request: Request, device: str, kit: bool = False):
             )
             archive.write(BASE_DIR / "notebooks" / "train_bunnycam.ipynb", "train_bunnycam.ipynb")
             if config is not None:
-                for name in ("train.sh", "train.py", "config.py", "requirements-training.txt"):
+                for name in (launcher, "train.py", "config.py", "requirements-training.txt"):
                     archive.write(BASE_DIR / "training_kit" / name, name)
                 archive.writestr("training-config.json", json.dumps(config, indent=2) + "\n")
             empty_count = sum(not labels_by_capture.get(capture["id"]) for capture in captures)
@@ -1040,9 +1052,9 @@ def export_dataset(request: Request, device: str, kit: bool = False):
                 "Class IDs: 0 = Aune, 1 = Dippi. Empty label files are intentional negative examples.\n"
                 "The split is deterministic by image ID; review it for near-duplicate frames before training.\n\n"
                 + (
-                    "For desktop training on Linux, unzip the archive and run bash train.sh from the extracted folder.\n"
+                    f"{desktop_requirement}Unzip the archive and run {launch_command} from the extracted folder.\n"
                     "Training outputs go under model/. The launcher asks before installing dependencies and offers to remove .venv after success.\n"
-                    "To reuse the workspace, run bash train.sh /path/to/newly-extracted-kit from your original training folder.\n\n"
+                    f'To reuse the workspace, run {launch_command} "path/to/newly-extracted-kit" from your original training folder.\n\n'
                     if kit else ""
                 )
                 + "Unzip the archive and open train_bunnycam.ipynb in Jupyter or VS Code. Run the cells in order.\n"
@@ -1052,10 +1064,11 @@ def export_dataset(request: Request, device: str, kit: bool = False):
     except Exception:
         Path(archive_path).unlink(missing_ok=True)
         raise
+    export_kind = f"{platform}-training-kit" if kit else "dataset"
     return FileResponse(
         archive_path,
         media_type="application/zip",
-        filename=f'bunnycam-{device_id}-{"training-kit" if kit else "dataset"}.zip',
+        filename=f"bunnycam-{device_id}-{export_kind}.zip",
         background=BackgroundTask(os.unlink, archive_path),
     )
 

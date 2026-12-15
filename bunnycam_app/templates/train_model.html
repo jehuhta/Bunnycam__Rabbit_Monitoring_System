@@ -45,7 +45,7 @@
   <header>
     <a href="/annotations">← Annotations</a>
     <h1>Train a model</h1>
-    <p>Download a training kit for a box and run it on your Linux desktop.</p>
+    <p>Download a training kit for a box and run it on your desktop.</p>
   </header>
   <main>
     <form class="panel" action="/datasets/export" method="get">
@@ -65,6 +65,12 @@
             {% for value, label in models.items() %}
             <option value="{{ value }}"{% if value == defaults.model %} selected{% endif %}>{{ label }}</option>
             {% endfor %}
+          </select>
+        </label>
+        <label>Desktop platform
+          <select name="platform">
+            <option value="linux">Linux</option>
+            <option value="windows">Windows (64-bit)</option>
           </select>
         </label>
         <label>Training device
@@ -99,7 +105,7 @@
         <button type="submit" class="secondary" name="kit" value="false" formnovalidate{% if not selected %} disabled{% endif %}>Download dataset and notebook</button>
       </div>
     </form>
-    <p>Unzip the kit, then run <code>bash train.sh</code> from the extracted folder. It asks before installing dependencies and saves the candidate under <code>model/</code>.</p>
+    <p>Unzip the kit and open a terminal in the extracted folder. Run <code>bash train.sh</code> on Linux or <code>py -3.12 launch_training.py</code> on Windows. The launcher asks before installing dependencies and saves the candidate under <code>model/</code>.</p>
   </main>
 </body>
 </html>
