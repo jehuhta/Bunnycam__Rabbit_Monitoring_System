@@ -123,15 +123,6 @@
         <div><h2>Annotation queue</h2><p class="muted">Label visible rabbits or save an empty frame as a negative example. Frames retain their camera identity.</p></div>
         <div class="actions queue-actions">
           <a class="button-link" href="/datasets/train">Train a model</a>
-          <label class="camera-picker">
-            <span>Camera</span>
-            <select name="device" form="annotation-filters">
-            <option value="" {% if not device %}selected{% endif %}>All cameras</option>
-            {% for camera in cameras %}
-            <option value="{{ camera.device_id }}" {% if device == camera.device_id %}selected{% endif %}>{{ camera.label }}</option>
-            {% endfor %}
-            </select>
-          </label>
         </div>
       </div>
       <form id="annotation-filters" class="camera-filter" method="get" action="/annotations">
@@ -202,8 +193,8 @@
         <a href="/annotations?state=keep{% if device %}&amp;device={{ device|urlencode }}{% endif %}{% if time_query %}&amp;{{ time_query }}{% endif %}" {% if state == 'keep' %}aria-current="page"{% endif %}>Keep ({{ counts.keep }})</a>
         <a href="/annotations?state=discard{% if device %}&amp;device={{ device|urlencode }}{% endif %}{% if time_query %}&amp;{{ time_query }}{% endif %}" {% if state == 'discard' %}aria-current="page"{% endif %}>Discard ({{ counts.discard }})</a>
       </nav>
-      {% if captures %}
       <div class="model-options">
+        {% if captures %}
         <label><input id="show-model-boxes" type="checkbox" checked> Show model boxes</label>
         <label><input id="show-model-confidence" type="checkbox"> Show model confidence</label>
         {% set thresholds = model_overlays.values()|selectattr('sighting_threshold', 'defined')|map(attribute='sighting_threshold')|unique|sort %}
@@ -214,7 +205,18 @@
           </span>
           {% endif %}
         </span>
+        {% endif %}
+        <label class="camera-picker">
+          <span>Camera</span>
+          <select name="device" form="annotation-filters">
+          <option value="" {% if not device %}selected{% endif %}>All cameras</option>
+          {% for camera in cameras %}
+          <option value="{{ camera.device_id }}" {% if device == camera.device_id %}selected{% endif %}>{{ camera.label }}</option>
+          {% endfor %}
+          </select>
+        </label>
       </div>
+      {% if captures %}
       <div class="capture-grid">
         {% for capture in captures %}
         <article class="capture" data-capture-id="{{ capture.id }}">
