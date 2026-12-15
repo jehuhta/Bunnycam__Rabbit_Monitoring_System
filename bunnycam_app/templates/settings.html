@@ -4,9 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Settings · Bunnycam</title>
-  <script>
-    try { const t=localStorage.getItem('bunnycam-theme'); if(['light','dark','mauve'].includes(t)) document.documentElement.dataset.theme=t; } catch (_) {}
-  </script>
+  {% include "_theme_init.html" %}
   <style>
     :root { color-scheme:light; --page:#f3f5fa; --text:#202638; --panel:#fff; --border:#dce2ef; --muted:#5f6b80; --soft:#f5f7fc; --soft2:#edf1f8; --accent:#3256a8; --accent-text:#fff; --link:#304f99; --accent-soft:#e4ecff; --secondary:#e8edf7; --secondary-border:#8b98b0; --input:#fff; --warning:#dfaa34; --alert:#d24b62; font:15px/1.5 system-ui,sans-serif; background:var(--page); color:var(--text); }
     :root[data-theme="dark"] { color-scheme:dark; --page:#17191f; --text:#e5e7ee; --panel:#22252d; --border:#353944; --muted:#a2a8b5; --soft:#292d36; --soft2:#252a33; --accent:#9ab9ff; --accent-text:#151b2a; --link:#b0c7ff; --accent-soft:#293753; --secondary:#515966; --secondary-border:#737b88; --input:#191c23; --warning:#f9e2af; --alert:#ffb4a8; }
@@ -57,15 +55,16 @@
     .status.online { background:color-mix(in srgb,#a6e3a1 24%,var(--panel)); }
     footer { margin:1.5rem 0; font-size:.85rem; }
     @media(max-width:520px) { body { padding:.75rem; } .panel { padding:.75rem; } }
+    {% include "_retro_theme.css" %}
   </style>
 </head>
 <body>
   <header>
-    <div><h1>Bunnycam</h1><p class="muted">Settings for cameras and rabbit alerts</p></div>
+    <div><h1 class="page-title">{% include "_title_rabbit.html" %}Bunny<span>cam</span></h1><p class="muted">Settings for cameras and rabbit alerts</p></div>
     <div class="topline">
       <nav aria-label="Main tabs"><a href="/">Dashboard</a><a href="/annotations">Annotations</a><a href="/settings" aria-current="page">Settings</a></nav>
       <label class="theme-picker">Theme
-        <select id="theme-select"><option value="light">Light</option><option value="dark">Dark</option><option value="mauve">Catppuccin Mauve</option></select>
+        <select id="theme-select"><option value="light">Light</option><option value="dark">Dark</option><option value="mauve">Catppuccin Mauve</option><option value="retro">Retro Pixel</option></select>
       </label>
     </div>
   </header>
@@ -93,8 +92,8 @@
         {% endfor %}
       </div>
       <div class="row">
-        <label for="model-file">Upload .pt checkpoint
-          <input id="model-file" type="file" accept=".pt,application/octet-stream">
+        <label for="model-file">Upload ONNX model or .pt checkpoint
+          <input id="model-file" type="file" accept=".onnx,.pt,application/octet-stream">
         </label>
         <button type="button" id="upload-model">Upload model</button>
       </div>
@@ -268,7 +267,7 @@
           if (!response.ok) throw new Error(result.detail || 'Could not select model');
           previous = filename;
           modelMessage.textContent = filename
-            ? `${select.dataset.cameraLabel}: selected ${filename.replace(/\.pt$/i, '')}.`
+            ? `${select.dataset.cameraLabel}: selected ${filename.replace(/\.(?:pt|onnx)$/i, '')}.`
             : `${select.dataset.cameraLabel}: detection paused.`;
         } catch (error) {
           select.value = previous;
@@ -281,7 +280,7 @@
     document.querySelector('#upload-model').addEventListener('click', async event => {
       const file = modelFile.files[0];
       if (!file) {
-        modelMessage.textContent = 'Choose a .pt checkpoint first.';
+        modelMessage.textContent = 'Choose an ONNX model or .pt checkpoint first.';
         return;
       }
       const button = event.currentTarget;
@@ -294,12 +293,14 @@
         const result = await response.json();
         if (!response.ok) throw new Error(result.detail || 'Could not upload model');
         modelSelectors.forEach(select => {
-          const option = new Option(`${result.filename.replace(/\.pt$/i, '')} · needs Pi approval`, result.filename);
-          option.disabled = true;
+          const option = new Option(`${result.filename.replace(/\.(?:pt|onnx)$/i, '')}${result.approved ? '' : ' · needs Pi approval'}`, result.filename);
+          option.disabled = !result.approved;
           select.add(option);
         });
         modelFile.value = '';
-        modelMessage.textContent = 'Uploaded. Approve this checkpoint on the Pi before selecting it.';
+        modelMessage.textContent = result.approved
+          ? 'Uploaded. Select the model for a camera and save.'
+          : 'Uploaded. Approve this checkpoint on the Pi before selecting it.';
       } catch (error) {
         modelMessage.textContent = error.message;
       } finally {

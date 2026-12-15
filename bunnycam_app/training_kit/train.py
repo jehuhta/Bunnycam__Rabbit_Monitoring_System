@@ -109,6 +109,10 @@ def train(config: dict) -> None:
         subprocess.run([sys.executable, "-m", "pip", "freeze"], stdout=packages, check=False)
     print(f"\nCandidate checkpoint: {candidate}")
     print(f"Training and validation results: {run}")
+    exported = YOLO(str(candidate)).export(
+        format="onnx", imgsz=640, batch=1, dynamic=False, simplify=False, nms=False, opset=17,
+    )
+    print(f"Upload this model in Bunnycam Settings: {exported}")
 
 
 def main() -> None:

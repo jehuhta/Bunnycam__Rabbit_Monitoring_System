@@ -1,0 +1,12 @@
+  <script>
+    try {
+      if (localStorage.getItem('bunnycam-dashboard-retro') === 'on') {
+        localStorage.setItem('bunnycam-theme', 'retro');
+      }
+      localStorage.removeItem('bunnycam-dashboard-retro');
+      const theme = localStorage.getItem('bunnycam-theme');
+      if (['light', 'dark', 'mauve', 'retro'].includes(theme)) {
+        document.documentElement.dataset.theme = theme;
+      }
+    } catch (_) {}
+  </script>

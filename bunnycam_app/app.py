@@ -25,6 +25,7 @@ from fastapi.templating import Jinja2Templates
 from PIL import Image, UnidentifiedImageError
 from starlette.background import BackgroundTask
 
+from onnx_model import MAX_ONNX_BYTES, validate_onnx
 from detector_models import MODEL_NAME_PATTERN, approved_checkpoint, model_assignments
 from training_kit.config import DEVICES, MODELS, NUMBERS, OPTIMIZERS, training_config
 
@@ -167,7 +168,7 @@ def model_files() -> list[Path]:
 def model_entries() -> list[dict]:
     return [
         {"filename": model.name, "label": model.stem, "size_bytes": model.stat().st_size,
-         "approved": approved_checkpoint(model.name) is not None}
+         "approved": approved_checkpoint(model.name, MODEL_DIR) is not None}
         for model in model_files()
     ]
 
@@ -1114,14 +1115,16 @@ async def upload_model(request: Request, filename: str = Query()):
     if not MODEL_NAME_PATTERN.fullmatch(filename):
         raise HTTPException(
             status_code=400,
-            detail="Model files must be named like Model 0.01-Name_of_cool_model_Luna_chooses.pt",
+            detail="Model files must be named like Model 0.03-Bunnycam.onnx or Model 0.03-Bunnycam.pt",
         )
     target = MODEL_DIR / filename
     if target.exists():
         raise HTTPException(status_code=409, detail="A model with that name already exists")
+    is_onnx = target.suffix.lower() == ".onnx"
+    upload_limit = MAX_ONNX_BYTES if is_onnx else MAX_MODEL_BYTES
     content_length = request.headers.get("content-length")
-    if content_length and content_length.isdigit() and int(content_length) > MAX_MODEL_BYTES:
-        raise HTTPException(status_code=413, detail="Model file exceeds the 1 GiB upload limit")
+    if content_length and content_length.isdigit() and int(content_length) > upload_limit:
+        raise HTTPException(status_code=413, detail="Model file exceeds the upload limit")
 
     temporary_path: Path | None = None
     total_bytes = 0
@@ -1130,16 +1133,23 @@ async def upload_model(request: Request, filename: str = Query()):
             temporary_path = Path(temp.name)
             async for chunk in request.stream():
                 total_bytes += len(chunk)
-                if total_bytes > MAX_MODEL_BYTES:
-                    raise HTTPException(status_code=413, detail="Model file exceeds the 1 GiB upload limit")
+                if total_bytes > upload_limit:
+                    raise HTTPException(status_code=413, detail="Model file exceeds the upload limit")
                 temp.write(chunk)
         if total_bytes == 0:
             raise HTTPException(status_code=400, detail="Uploaded model file is empty")
+        if is_onnx:
+            try:
+                await asyncio.to_thread(validate_onnx, temporary_path)
+            except ImportError as exc:
+                raise HTTPException(503, "ONNX validation is unavailable on this server.") from exc
+            except Exception as exc:
+                raise HTTPException(422, "Use a fixed 640-pixel Bunnycam YOLO11 ONNX export with embedded weights.") from exc
         try:
             os.link(temporary_path, target)
         except FileExistsError as exc:
             raise HTTPException(status_code=409, detail="A model with that name already exists") from exc
-        return {"ok": True, "filename": filename, "size_bytes": total_bytes}
+        return {"ok": True, "filename": filename, "size_bytes": total_bytes, "approved": approved_checkpoint(filename, MODEL_DIR) is not None}
     finally:
         if temporary_path is not None:
             temporary_path.unlink(missing_ok=True)
@@ -1159,7 +1169,7 @@ async def select_active_model(request: Request):
             raise HTTPException(422, "Invalid model filename")
         if not (MODEL_DIR / filename).is_file():
             raise HTTPException(404, "Model file not found")
-        if approved_checkpoint(filename) is None:
+        if approved_checkpoint(filename, MODEL_DIR) is None:
             raise HTTPException(409, "This checkpoint needs approval on the Pi before it can run.")
     device = payload.get("device")
     setting_key = "active_model"
@@ -1378,53 +1388,72 @@ def status():
 
 @app.get("/api/sighting-visits")
 def sighting_visits():
-    """Group nearby detector frames into observed rabbit visits from the last 30 days."""
+    """Estimate visits from per-camera detection scores and analyzed frames."""
+    decay_seconds = 90
+    exit_level = math.exp(-1)
     zone = ZoneInfo(get_settings()["timezone"])
     now = datetime.now(timezone.utc)
     cutoff = (now - timedelta(days=30)).isoformat(timespec="seconds")
     with closing(connect_db()) as db:
         rows = db.execute(
-            """SELECT rs.rabbit_id, rs.detected_at
-               FROM rabbit_sightings rs JOIN captures c ON c.id = rs.capture_id
-               WHERE rs.detected_at >= ?
-               ORDER BY rs.detected_at ASC, rs.capture_id ASC""",
+            """SELECT c.device_id, c.received_at, r.rabbit_id, rs.confidence,
+                      json_extract(m.overlay, '$.scores.' || r.rabbit_id) AS score,
+                      json_extract(m.overlay, '$.sighting_threshold') AS threshold
+               FROM captures c
+               CROSS JOIN (SELECT 'aune' AS rabbit_id UNION ALL SELECT 'dippi') r
+               LEFT JOIN model_overlays m ON m.capture_id = c.id
+               LEFT JOIN rabbit_sightings rs ON rs.capture_id = c.id AND rs.rabbit_id = r.rabbit_id
+               WHERE c.received_at >= ? AND (m.capture_id IS NOT NULL OR rs.capture_id IS NOT NULL)
+               ORDER BY c.received_at, c.id, r.rabbit_id""",
             (cutoff,),
-        ).fetchall()
+        )
 
-    visits = []
-    active = {}
+        visits = []
+        active = {}
 
-    def finish(rabbit_id: str) -> None:
-        visit = active.pop(rabbit_id)
-        local_start = visit["start"].astimezone(zone)
-        visits.append({
-            "rabbit_id": rabbit_id,
-            "start_at": local_start.isoformat(),
-            "time_label": local_start.strftime("%Y-%m-%d %H:%M"),
-            "age_seconds": max(0, int((now - visit["start"]).total_seconds())),
-            "duration_seconds": max(0, int((visit["end"] - visit["start"]).total_seconds())),
-            "frames": visit["frames"],
-        })
+        def finish(key):
+            visit = active.pop(key)
+            local_start = visit["start"].astimezone(zone)
+            visits.append({
+                "rabbit_id": key[1],
+                "device_id": key[0],
+                "start_at": local_start.isoformat(),
+                "time_label": local_start.strftime("%Y-%m-%d %H:%M"),
+                "age_seconds": max(0, int((now - visit["start"]).total_seconds())),
+                "duration_seconds": int((visit["end"] - visit["start"]).total_seconds()),
+                "frames": visit["frames"],
+            })
 
-    for row in rows:
-        try:
-            detected_at = datetime.fromisoformat(row["detected_at"].replace("Z", "+00:00"))
-            if detected_at.tzinfo is None:
-                detected_at = detected_at.replace(tzinfo=timezone.utc)
-        except ValueError:
-            continue
-        rabbit_id = row["rabbit_id"]
-        previous = active.get(rabbit_id)
-        if previous is not None and (detected_at - previous["end"]).total_seconds() <= 90:
-            previous["end"] = detected_at
-            previous["frames"] += 1
-        else:
-            if previous is not None:
-                finish(rabbit_id)
-            active[rabbit_id] = {"start": detected_at, "end": detected_at, "frames": 1}
-    for rabbit_id in tuple(active):
-        finish(rabbit_id)
-    return {"visits": visits, "days": 30, "session_gap_seconds": 90}
+        for row in rows:
+            observed = datetime.fromisoformat(row["received_at"].replace("Z", "+00:00"))
+            if observed.tzinfo is None:
+                observed = observed.replace(tzinfo=timezone.utc)
+            key = (row["device_id"], row["rabbit_id"])
+            visit = active.get(key)
+            confirmed = row["confidence"] is not None
+            if visit is None:
+                if confirmed:
+                    active[key] = {"start": observed, "end": observed, "last_frame": observed,
+                                   "frames": 1, "level": 1.0}
+                continue
+
+            # A single analyzed frame represents at most one normal camera interval.
+            # Unanalyzed time during an outage cannot count toward an exit.
+            elapsed = min(30, max(0, (observed - visit["last_frame"]).total_seconds()))
+            visit["last_frame"] = observed
+            threshold = row["threshold"]
+            evidence = min(1.0, (row["score"] or 0) / threshold) if threshold else 0
+            if confirmed:
+                visit.update(end=observed, frames=visit["frames"] + 1, level=1.0)
+            else:
+                visit["level"] = max(evidence, visit["level"] * math.exp(-elapsed / decay_seconds))
+                if visit["level"] <= exit_level + 1e-9:
+                    finish(key)
+
+        for key in tuple(active):
+            finish(key)
+    visits.sort(key=lambda visit: visit["age_seconds"], reverse=True)
+    return {"visits": visits, "days": 30, "decay_seconds": decay_seconds}
 
 
 @app.put("/api/captures/{capture_id}/detections")

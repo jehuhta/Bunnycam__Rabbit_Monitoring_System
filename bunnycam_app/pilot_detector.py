@@ -13,6 +13,7 @@ from urllib.request import Request, urlopen
 import torch
 from ultralytics import YOLO
 
+from onnx_detector import OnnxDetector
 from detector_models import approved_checkpoint, model_assignments
 
 DATA = Path(os.environ["BUNNYCAM_DATA_DIR"])
@@ -32,7 +33,7 @@ def latest_frames():
         )
         newest = {}
         for device, capture_id, filename in rows:
-            checkpoint = approved_checkpoint(assignments.get(device, default))
+            checkpoint = approved_checkpoint(assignments.get(device, default), DATA / "models")
             if checkpoint is not None:
                 newest.setdefault(device, (capture_id, filename, checkpoint))
         return newest
@@ -40,6 +41,8 @@ def latest_frames():
 
 @lru_cache(maxsize=2)
 def load_model(checkpoint: Path):
+    if checkpoint.suffix.lower() == ".onnx":
+        return OnnxDetector(checkpoint)
     model = YOLO(str(checkpoint), task="detect")
     if {name.casefold() for name in model.names.values()} != {"aune", "dippi"}:
         raise ValueError(f"Unexpected checkpoint labels: {model.names}")
@@ -66,16 +69,21 @@ def main():
             try:
                 started = time.monotonic()
                 model = load_model(checkpoint)
-                result = model.predict(
-                    str(DATA / "images" / filename), device="cpu", imgsz=640,
-                    conf=DIAGNOSTIC_CONFIDENCE, max_det=20, verbose=False,
-                )[0]
-                candidates = [
-                    {"rabbit": result.names[int(label)].casefold(), "confidence": confidence, "bounds": bounds}
-                    for label, confidence, bounds in zip(
-                        result.boxes.cls.tolist(), result.boxes.conf.tolist(), result.boxes.xyxyn.tolist()
-                    )
-                ]
+                image_path = DATA / "images" / filename
+                if isinstance(model, OnnxDetector):
+                    candidates, (height, width) = model.detect(image_path, DIAGNOSTIC_CONFIDENCE, 20)
+                else:
+                    result = model.predict(
+                        str(image_path), device="cpu", imgsz=640,
+                        conf=DIAGNOSTIC_CONFIDENCE, max_det=20, verbose=False,
+                    )[0]
+                    candidates = [
+                        {"rabbit": result.names[int(label)].casefold(), "confidence": confidence, "bounds": bounds}
+                        for label, confidence, bounds in zip(
+                            result.boxes.cls.tolist(), result.boxes.conf.tolist(), result.boxes.xyxyn.tolist()
+                        )
+                    ]
+                    height, width = result.orig_shape
                 scores = {}
                 for candidate in candidates:
                     rabbit = candidate["rabbit"]
@@ -84,7 +92,6 @@ def main():
                     candidate for candidate in candidates
                     if candidate["confidence"] >= SIGHTING_CONFIDENCE
                 ]
-                height, width = result.orig_shape
                 diagnostics = {
                     "scores": scores, "score_floor": DIAGNOSTIC_CONFIDENCE,
                     "sighting_threshold": SIGHTING_CONFIDENCE,

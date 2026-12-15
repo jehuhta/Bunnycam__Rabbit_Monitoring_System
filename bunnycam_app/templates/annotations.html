@@ -4,9 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Bunnycam · Annotations</title>
-  <script>
-    try { const t=localStorage.getItem('bunnycam-theme'); if(['light','dark','mauve'].includes(t)) document.documentElement.dataset.theme=t; } catch (_) {}
-  </script>
+  {% include "_theme_init.html" %}
   <style>
     :root { color-scheme:light; --page:#f3f5fa; --text:#202638; --panel:#fff; --border:#dce2ef; --muted:#5f6b80; --soft:#f5f7fc; --soft2:#edf1f8; --accent:#3256a8; --accent-text:#fff; --link:#304f99; --accent-soft:#e4ecff; --secondary:#e8edf7; --secondary-border:#8b98b0; --input:#fff; --pill:#cbd5e8; --positive:#17663a; --positive-bg:#e7f5eb; --negative:#9b3024; --negative-bg:#fff0ed; --preview:#172032; font:15px/1.5 system-ui,sans-serif; background:var(--page); color:var(--text); }
     :root[data-theme="dark"] { color-scheme:dark; --page:#17191f; --text:#e5e7ee; --panel:#22252d; --border:#353944; --muted:#a2a8b5; --soft:#292d36; --soft2:#252a33; --accent:#9ab9ff; --accent-text:#151b2a; --link:#b0c7ff; --accent-soft:#293753; --secondary:#515966; --secondary-border:#737b88; --input:#191c23; --pill:#414753; --positive:#a7e4b7; --positive-bg:#243b2c; --negative:#ffb4a8; --negative-bg:#472a2a; --preview:#12151a; }
@@ -29,6 +27,17 @@
     @media (min-width:1100px) {
       .confidence-group-start { padding-inline-start:.5rem; }
     }
+    .time-presets { display:flex; flex-wrap:wrap; gap:.3rem; margin:.45rem 0; }
+    .time-presets button { font-size:.8rem; padding:.25rem .45rem; }
+    .daily-timeline { margin-top:.75rem; display:flex; position:relative; height:1.75rem; border-radius:3px; background:var(--secondary); overflow:hidden; touch-action:pan-y; cursor:crosshair; }
+    [data-theme="retro"] .daily-timeline {
+      border:1px solid #7988be;
+      background:repeating-linear-gradient(135deg, #12182e 0 5px, #263251 5px 10px);
+    }
+    .daily-timeline span { position:absolute; inset-block:0; background:var(--accent); cursor:grab; }
+    .daily-timeline[data-dragging], .daily-timeline[data-dragging] span { cursor:grabbing; }
+    .timeline-ticks { display:flex; justify-content:space-between; color:var(--muted); font-size:.7rem; }
+    .range-description { margin:.15rem 0 .45rem; font-size:.8rem; }
     .filter-group legend { padding:0; margin-bottom:.45rem; font-weight:700; }
     .filter-fields { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%, 9rem),1fr)); gap:.55rem; }
     .filter-group label { display:grid; gap:.3rem; margin:0; font-size:.88rem; }
@@ -41,13 +50,13 @@
     }
     .filter-footer { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.65rem; margin-top:.85rem; }
     .queue-pagination { display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:.8rem; margin:.9rem 0; }
-    .capture-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(240px,1fr)); gap:1rem; }
+    .capture-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,240px),1fr)); gap:1rem; }
     .dataset-stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:.65rem; margin:.9rem 0; }
     .dataset-stat { padding:.75rem; border:1px solid var(--border); border-radius:10px; background:var(--soft); }
     .dataset-stat strong { display:block; font-size:1.35rem; }
     .dataset-stat.aune { border-color:#f38ba8; } .dataset-stat.dippi { border-color:#89b4fa; }
     .stats-note { margin:0 0 .6rem; font-size:.86rem; }
-    .capture { margin:0; overflow:hidden; } .capture img { width:100%; aspect-ratio:4/3; object-fit:contain; background:var(--preview); border-radius:8px; }
+    .capture { margin:0; padding:.75rem; background:var(--soft); border:1px solid var(--border); } .capture img { width:100%; aspect-ratio:4/3; object-fit:contain; background:var(--preview); border-radius:8px; }
 {% include 'confidence-banners.css' %}
     .model-confidence { display:none; gap:.4rem; flex-wrap:wrap; }
     .capture-grid[data-show-confidence] .model-confidence { display:flex; }
@@ -72,6 +81,7 @@
     .button-link { display:inline-block; padding:.45rem .65rem; border-radius:8px; white-space:nowrap; }
     .actions { justify-content:flex-start; margin-top:.6rem; } .actions form { margin:0; }
     .actions button,.actions .button-link { background:var(--accent); color:var(--accent-text); border:0; }
+    .capture > .actions { margin-top:.75rem; gap:.5rem; }
     .actions form.discard-action { margin-inline-start:auto; }
     .actions .discard-icon {
       display:inline-grid; place-items:center; min-width:2.5rem; min-height:2.5rem;
@@ -82,6 +92,7 @@
     .empty { text-align:center; padding:3rem 1rem; color:var(--muted); }
     footer { margin:1.5rem 0; font-size:.85rem; }
     @media(max-width:520px) { body { padding:.75rem; } .panel { padding:.75rem; } }
+    {% include "_retro_theme.css" %}
   </style>
 </head>
 <body>
@@ -99,10 +110,10 @@
     {% endfor %}
   </defs></svg>
   <header>
-    <div><h1>Bunnycam</h1><p class="muted">Frame labeling and dataset export</p></div>
+    <div><h1 class="page-title">{% include "_title_rabbit.html" %}Bunny<span>cam</span></h1><p class="muted">Frame labeling and dataset export</p></div>
     <div class="topline">
       <nav aria-label="Main tabs"><a href="/">Dashboard</a><a href="/annotations" aria-current="page">Annotations</a><a href="/settings">Settings</a></nav>
-      <label>Theme <select id="theme-select"><option value="light">Light</option><option value="dark">Dark</option><option value="mauve">Catppuccin Mauve</option></select></label>
+      <label>Theme <select id="theme-select"><option value="light">Light</option><option value="dark">Dark</option><option value="mauve">Catppuccin Mauve</option><option value="retro">Retro Pixel</option></select></label>
     </div>
   </header>
 
@@ -128,17 +139,33 @@
         <div class="filter-groups">
           <fieldset class="filter-group">
             <legend>Date and time range</legend>
+            <p class="muted range-description">One continuous window</p>
+            <div class="time-presets">
+              <button type="button" class="secondary" data-date-range="today">Today</button>
+              <button type="button" class="secondary" data-date-range="last24">Last 24 hours</button>
+              <button type="button" class="secondary" data-date-range="clear">Any date</button>
+            </div>
             <div class="filter-fields">
               <label>From <input type="datetime-local" name="from_time" value="{{ time_filters.get('from_time', '') }}"></label>
               <label>Through <input type="datetime-local" name="to_time" value="{{ time_filters.get('to_time', '') }}"></label>
             </div>
+            <div class="daily-timeline" id="date-timeline" aria-hidden="true" title="Drag to select dates or move the selected window"><span></span></div>
+            <div class="timeline-ticks" id="date-ticks" aria-hidden="true"></div>
           </fieldset>
           <fieldset class="filter-group">
             <legend>Daily hours</legend>
+            <p class="muted range-description">Repeats each day in the date range</p>
+            <div class="time-presets">
+              <button type="button" class="secondary" data-daily-range="all">All day</button>
+              <button type="button" class="secondary" data-daily-range="day">Daytime</button>
+              <button type="button" class="secondary" data-daily-range="night">Overnight</button>
+            </div>
             <div class="filter-fields">
               <label>From <input type="time" name="daily_from" value="{{ time_filters.get('daily_from', '') }}"></label>
               <label>Through <input type="time" name="daily_through" value="{{ time_filters.get('daily_through', '') }}"></label>
             </div>
+            <div id="daily-hours-timeline" class="daily-timeline" aria-hidden="true" title="Drag the highlighted range to move it. Drag outside it to select new hours."><span></span><span></span></div>
+            <div class="timeline-ticks" aria-hidden="true"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div>
           </fieldset>
           {% for rabbit in ('dippi', 'aune') %}
           <fieldset class="filter-group confidence-filter-group{% if loop.first %} confidence-group-start{% endif %}">
@@ -149,6 +176,8 @@
               <label>Maximum <input type="text" name="{{ rabbit }}_max" inputmode="numeric" pattern="[0-9]{1,2}|100" maxlength="3" title="Enter a whole number from 0 to 100"
                 value="{{ time_filters.get(rabbit ~ '_max', '') }}"></label>
             </div>
+            <div class="daily-timeline" aria-hidden="true" data-confidence-timeline="{{ rabbit }}" title="Drag to select confidence scores or move the selection"><span></span></div>
+            <div class="timeline-ticks" aria-hidden="true"><span>0%</span><span>100%</span></div>
           </fieldset>
           {% endfor %}
         </div>
@@ -250,6 +279,226 @@
   </main>
   <footer>YOLO exports are separate for each camera. This page refreshes periodically while new frames are collected.</footer>
   <script>
+    const rangeFields = document.querySelector('#annotation-filters').elements;
+    const dateFormatter = new Intl.DateTimeFormat('sv-SE', {
+      timeZone: {{ settings.timezone|tojson }}, year:'numeric', month:'2-digit',
+      day:'2-digit', hour:'2-digit', minute:'2-digit', hourCycle:'h23',
+    });
+    function localDateTime(date) {
+      const parts = Object.fromEntries(dateFormatter.formatToParts(date).map(({type, value}) => [type, value]));
+      return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}`;
+    }
+    document.querySelectorAll('[data-date-range]').forEach(button => button.addEventListener('click', () => {
+      const now = new Date();
+      const today = localDateTime(now).slice(0, 10);
+      const ranges = {
+        today: [today + 'T00:00', today + 'T23:59'],
+        last24: [localDateTime(new Date(now.getTime() - 86400000)), localDateTime(now)],
+        clear: ['', ''],
+      };
+      [rangeFields.from_time.value, rangeFields.to_time.value] = ranges[button.dataset.dateRange];
+      rangeFields.from_time.dispatchEvent(new Event('input'));
+    }));
+    const timeline = document.querySelector('#daily-hours-timeline');
+    const dayMinutes = 1440;
+    const timeMinutes = value => Number(value.slice(0, 2)) * 60 + Number(value.slice(3, 5));
+    const clockText = value => {
+      const minute = (value + dayMinutes) % dayMinutes;
+      return `${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`;
+    };
+    const dailyBands = timeline.querySelectorAll('span');
+    function updateDailyTimeline() {
+      const from = rangeFields.daily_from.value;
+      const through = rangeFields.daily_through.value;
+      const start = from ? timeMinutes(from) : 0;
+      const stop = through ? timeMinutes(through) + 1 : dayMinutes;
+      const overnight = start >= stop;
+      const segments = overnight ? [[start, 1440], [0, stop]] : [[start, stop]];
+      dailyBands.forEach((band, index) => {
+        const [left, right] = segments[index] || [0, 0];
+        band.style.left = `${left / 14.4}%`;
+        band.style.width = `${(right - left) / 14.4}%`;
+      });
+    }
+    document.querySelectorAll('[data-daily-range]').forEach(button => button.addEventListener('click', () => {
+      const ranges = {all: ['', ''], day: ['06:00', '21:59'], night: ['22:00', '05:59']};
+      [rangeFields.daily_from.value, rangeFields.daily_through.value] = ranges[button.dataset.dailyRange];
+      updateDailyTimeline();
+    }));
+    for (const field of [rangeFields.daily_from, rangeFields.daily_through]) {
+      field.addEventListener('input', updateDailyTimeline);
+    }
+    function setTimelineRange(start, length) {
+      rangeFields.daily_from.value = length === dayMinutes ? '' : clockText(start);
+      rangeFields.daily_through.value = length === dayMinutes ? '' : clockText(start + length - 1);
+      updateDailyTimeline();
+    }
+    function timelineMinute(event) {
+      const rect = timeline.getBoundingClientRect();
+      return Math.max(0, Math.min(1425, Math.round((event.clientX - rect.left) / rect.width * 96) * 15));
+    }
+    let timelineDrag = null;
+    timeline.addEventListener('pointerdown', event => {
+      if (event.button !== 0 || timelineDrag) return;
+      const from = rangeFields.daily_from.value;
+      const through = rangeFields.daily_through.value;
+      const start = from ? timeMinutes(from) : 0;
+      const last = through ? timeMinutes(through) : dayMinutes - 1;
+      const length = (last - start + dayMinutes) % dayMinutes + 1;
+      timelineDrag = {
+        id:event.pointerId, anchor:timelineMinute(event), start, length,
+        move:length < dayMinutes && event.target.matches('.daily-timeline span'),
+        from, through,
+      };
+      timeline.setPointerCapture(event.pointerId);
+      timeline.setAttribute('data-dragging', '');
+    });
+    function dragTimeline(event) {
+      if (timelineDrag?.id !== event.pointerId) return;
+      const {anchor, start, length, move} = timelineDrag;
+      const minute = timelineMinute(event);
+      if (move) setTimelineRange(start + minute - anchor, length);
+      else if (minute !== anchor) setTimelineRange(Math.min(anchor, minute), Math.abs(minute - anchor) + 15);
+    }
+    timeline.addEventListener('pointermove', dragTimeline);
+    timeline.addEventListener('pointerup', event => {
+      dragTimeline(event);
+      if (timelineDrag?.id !== event.pointerId) return;
+      timelineDrag = null;
+      timeline.removeAttribute('data-dragging');
+    });
+    function cancelTimelineDrag(event) {
+      if (timelineDrag?.id !== event.pointerId) return;
+      rangeFields.daily_from.value = timelineDrag.from;
+      rangeFields.daily_through.value = timelineDrag.through;
+      timelineDrag = null;
+      timeline.removeAttribute('data-dragging');
+      updateDailyTimeline();
+    }
+    timeline.addEventListener('pointercancel', cancelTimelineDrag);
+    timeline.addEventListener('lostpointercapture', cancelTimelineDrag);
+    updateDailyTimeline();
+
+    function bindLinearTimeline(track, lowerField, upperField, config) {
+      const band = track.firstElementChild;
+      let drag = null;
+
+      function selected(bounds) {
+        return [
+          lowerField.value ? config.parse(lowerField.value) : bounds.min,
+          upperField.value ? config.parse(upperField.value) : bounds.max,
+        ];
+      }
+
+      function render() {
+        const bounds = drag?.bounds || config.bounds();
+        const [lower, upper] = selected(bounds);
+        const span = bounds.max - bounds.min;
+        const percent = value => Math.max(0, Math.min(100, (value - bounds.min) / span * 100));
+        config.renderTicks?.(bounds);
+        const offset = `${percent(lower)}%`;
+        const size = `${Math.max(0, percent(upper) - percent(lower))}%`;
+        band.style.left = offset;
+        band.style.width = size;
+      }
+
+      function position(event, bounds) {
+        const rect = track.getBoundingClientRect();
+        const relative = (event.clientX - rect.left) / rect.width;
+        const fraction = Math.max(0, Math.min(1, relative));
+        return bounds.min + Math.round(fraction * (bounds.max - bounds.min) / config.step) * config.step;
+      }
+
+      track.addEventListener('pointerdown', event => {
+        if (event.button !== 0 || drag) return;
+        const bounds = config.bounds();
+        const [lower, upper] = selected(bounds);
+        drag = {
+          id:event.pointerId, bounds, lower, upper,
+          anchor:position(event, bounds),
+          move:event.target === band && upper >= lower && upper - lower < bounds.max - bounds.min,
+          original:[lowerField.value, upperField.value],
+        };
+        track.setPointerCapture(event.pointerId);
+        track.setAttribute('data-dragging', '');
+      });
+
+      track.addEventListener('pointermove', event => {
+        if (drag?.id !== event.pointerId) return;
+        const {bounds, anchor, move, lower, upper} = drag;
+        const point = Math.min(bounds.max, position(event, bounds));
+        let nextLower = Math.min(anchor, point);
+        let nextUpper = Math.max(anchor, point);
+        if (move) {
+          const offset = Math.max(bounds.min - lower, Math.min(bounds.max - upper, point - anchor));
+          nextLower = lower + offset;
+          nextUpper = upper + offset;
+        }
+        lowerField.value = config.format(nextLower);
+        upperField.value = config.format(nextUpper);
+        render();
+      });
+
+      function end(event, cancelled) {
+        if (drag?.id !== event.pointerId) return;
+        if (cancelled) [lowerField.value, upperField.value] = drag.original;
+        drag = null;
+        track.removeAttribute('data-dragging');
+        render();
+      }
+
+      track.addEventListener('pointerup', event => end(event, false));
+      track.addEventListener('pointercancel', event => end(event, true));
+      track.addEventListener('lostpointercapture', event => end(event, true));
+      lowerField.addEventListener('input', render);
+      upperField.addEventListener('input', render);
+      render();
+    }
+
+    for (const track of document.querySelectorAll('[data-confidence-timeline]')) {
+      const rabbit = track.dataset.confidenceTimeline;
+      bindLinearTimeline(track, rangeFields.namedItem(rabbit + '_min'), rangeFields.namedItem(rabbit + '_max'), {
+        bounds: () => ({min:0, max:100}), parse:Number, format:String, step:1,
+      });
+    }
+
+    // Treat local calendar values as wall time for the visual axis. The server
+    // interprets the submitted values in the configured Bunnycam timezone.
+    const hourMs = 3600000;
+    const dayMs = 24 * hourMs;
+    const parseCalendar = value => Date.parse(value + 'Z');
+    const formatCalendar = value => new Date(value).toISOString().slice(0, 16);
+    const dateTicks = document.querySelector('#date-ticks');
+    const calendarEnd = parseCalendar(localDateTime(new Date()));
+    function dateTick(value) {
+      const hours = Math.round((value - calendarEnd) / hourMs);
+      if (hours === 0) return 'Now';
+      const distance = Math.abs(hours);
+      const days = Math.floor(distance / 24);
+      const remainder = distance % 24;
+      const duration = [days && `${days}d`, remainder && `${remainder}h`].filter(Boolean).join(' ');
+      return hours < 0 ? `${duration} ago` : `In ${duration}`;
+    }
+    bindLinearTimeline(document.querySelector('#date-timeline'), rangeFields.from_time, rangeFields.to_time, {
+      parse:parseCalendar, format:formatCalendar, step:hourMs,
+      bounds() {
+        const endpoints = [rangeFields.from_time.value, rangeFields.to_time.value]
+          .filter(Boolean).map(parseCalendar).filter(Number.isFinite);
+        const offsets = endpoints.map(value => (value - calendarEnd) / hourMs);
+        return {
+          min:calendarEnd + Math.floor(Math.min(-96, ...offsets)) * hourMs,
+          max:calendarEnd + Math.ceil(Math.max(0, ...offsets)) * hourMs,
+        };
+      },
+      renderTicks({min, max}) {
+        dateTicks.replaceChildren(...[min, (min + max) / 2, max].map(value => {
+          const label = document.createElement('span');
+          label.textContent = dateTick(value);
+          return label;
+        }));
+      },
+    });
+
     const modelToggle = document.querySelector('#show-model-boxes');
     const captureGrid = document.querySelector('.capture-grid');
     const confidenceToggle = document.querySelector('#show-model-confidence');

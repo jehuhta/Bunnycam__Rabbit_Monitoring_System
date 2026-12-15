@@ -1,0 +1,115 @@
+    :root[data-theme="retro"] {
+      color-scheme:dark; --page:#11152a; --text:#fff3dc; --panel:#1b2140; --border:#57649a;
+      --muted:#c0c8e8; --soft:#303963; --soft2:#232b50; --accent:#ffd36b; --accent-text:#191932;
+      --link:#87eadc; --accent-soft:#303963; --secondary:#313b65; --secondary-border:#7988be;
+      --input-bg:#151a32; --pill:#57649a; --success:#a4f4a1; --success-bg:#23423b;
+      --error:#ff9eac; --error-bg:#512b48; --bar:#303963; --bar-fill:#a4f4a1;
+      --dot:#acb5d7; --error-dot:#ff9eac; --input:var(--input-bg); --positive:var(--success); --positive-bg:var(--success-bg);
+      --negative:var(--error); --negative-bg:var(--error-bg); --preview:#0c1022; --shadow:4px 4px 0 #090b18;
+    }
+    [data-theme="retro"] .panel, [data-theme="retro"] .status,
+    [data-theme="retro"] .status::before, [data-theme="retro"] .legend-icon { border-radius:0; }
+    [data-theme="retro"] h2 { font-family:ui-monospace,monospace; }
+    [data-theme="retro"] button,
+    [data-theme="retro"] input,
+    [data-theme="retro"] select,
+    [data-theme="retro"] nav a,
+    [data-theme="retro"] .button-link { border-radius:0; }
+    :root {
+      --panel-shadow-color:#24345326;
+    }
+    :root[data-theme="dark"], :root[data-theme="mauve"] {
+      --panel-shadow-color:#08091380;
+    }
+    :root[data-theme="retro"] {
+      --panel-shadow-color:#090b18;
+    }
+    :root .panel, :root .settings-box, :root .capture {
+      border-radius:4px;
+      box-shadow:3px 3px 0 var(--panel-shadow-color);
+    }
+    :root[data-theme="retro"] .panel,
+    :root[data-theme="retro"] .settings-box,
+    :root[data-theme="retro"] .capture { border-radius:0; }
+    h1.page-title { font-size:clamp(2rem, 5vw, 3.2rem); line-height:1.12; }
+    [data-theme="light"] h1.page-title {
+      font-family:Georgia, serif;
+      color:#243c73;
+    }
+    [data-theme="light"] h1.page-title span { color:#7a3d70; }
+    [data-theme="dark"] h1.page-title {
+      font-weight:800;
+      letter-spacing:-.05em;
+      color:#f0f3ff;
+      text-shadow:0 2px 12px #9ab9ff40;
+    }
+    [data-theme="dark"] h1.page-title span { color:#9ab9ff; }
+    [data-theme="mauve"] h1.page-title {
+      font-family:Georgia, serif;
+      font-style:italic;
+      color:#cba6f7;
+    }
+    [data-theme="mauve"] h1.page-title span { color:#f5c2e7; }
+    [data-theme="retro"] h1.page-title {
+      font:900 clamp(2rem,7vw,3.8rem)/1.15 ui-monospace,monospace;
+      letter-spacing:.04em; text-transform:uppercase;
+      color:#ffd36b; text-shadow:3px 3px #a44286, 6px 6px #0a0c1a;
+      margin-bottom:.45rem;
+    }
+    [data-theme="retro"] h1.page-title span { color:#87eadc; }
+
+    .title-rabbit {
+      --fur:#f2c99e;
+      --ear:#bf795e;
+      --eye:#332541;
+      position:relative;
+      display:inline-block;
+      width:.85em;
+      height:.62em;
+      margin-inline-end:.24em;
+      vertical-align:.02em;
+      border-radius:48% 48% 45% 45%;
+      background:var(--fur);
+      box-shadow:inset 0 -.08em #0002;
+    }
+    .title-rabbit::before, .title-rabbit::after {
+      content:"";
+      position:absolute;
+      bottom:70%;
+      box-sizing:border-box;
+      width:23%;
+      height:74%;
+      border:.055em solid var(--fur);
+      border-radius:65% 65% 40% 40%;
+      background:var(--ear);
+    }
+    .title-rabbit::before { left:9%; transform:rotate(-18deg); }
+    .title-rabbit::after { right:9%; transform:rotate(12deg); }
+    .title-rabbit > i {
+      position:absolute;
+      top:40%;
+      width:.075em;
+      height:.075em;
+      border-radius:50%;
+      background:var(--eye);
+    }
+    .title-rabbit > i:first-child { left:26%; }
+    .title-rabbit > i:nth-child(2) { right:26%; }
+    .title-rabbit > i:last-child {
+      top:62%;
+      left:calc(50% - .0375em);
+      background:var(--ear);
+    }
+    [data-theme="dark"] .title-rabbit {
+      --fur:#afc9f8;
+      --ear:#6979b3;
+      box-shadow:0 0 .22em #9ab9ff66;
+    }
+    [data-theme="dark"] .title-rabbit::after { transform:rotate(32deg); }
+    [data-theme="mauve"] .title-rabbit { --fur:#d9b8fb; --ear:#f38ba8; }
+    [data-theme="mauve"] .title-rabbit::before { transform:rotate(-35deg); }
+    [data-theme="retro"] .title-rabbit { --fur:#ffd36b; --ear:#e06fa4; }
+    [data-theme="retro"] .title-rabbit,
+    [data-theme="retro"] .title-rabbit::before,
+    [data-theme="retro"] .title-rabbit::after,
+    [data-theme="retro"] .title-rabbit > i { border-radius:0; transform:none; }

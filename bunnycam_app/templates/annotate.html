@@ -4,19 +4,21 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Annotate frame · Bunnycam</title>
-  <script>
-    try {
-      const savedTheme = localStorage.getItem('bunnycam-theme');
-      if (['light', 'dark', 'mauve'].includes(savedTheme)) document.documentElement.dataset.theme = savedTheme;
-    } catch (_) {}
-  </script>
+  {% include "_theme_init.html" %}
   <style>
     :root { color-scheme:light; --page:#f3f5fa; --text:#202638; --panel:#fff; --border:#dce2ef; --muted:#5f6b80; --soft:#f5f7fc; --accent:#3256a8; --accent-text:#fff; --secondary:#e8edf7; --secondary-border:#8b98b0; --success:#17663a; --error:#9b3024; --input:#fff; font:15px/1.5 system-ui,sans-serif; background:var(--page); color:var(--text); }
     :root[data-theme="dark"] { color-scheme:dark; --page:#17191f; --text:#e5e7ee; --panel:#22252d; --border:#353944; --muted:#a2a8b5; --soft:#292d36; --accent:#9ab9ff; --accent-text:#151b2a; --secondary:#515966; --secondary-border:#737b88; --success:#a7e4b7; --error:#ffb4a8; --input:#191c23; }
     :root[data-theme="mauve"] { color-scheme:dark; --page:#1e1e2e; --text:#cdd6f4; --panel:#181825; --border:#45475a; --muted:#a6adc8; --soft:#313244; --accent:#cba6f7; --accent-text:#1e1e2e; --secondary:#585b70; --secondary-border:#7d8098; --success:#a6e3a1; --error:#f38ba8; --input:#1e1e2e; }
     * { box-sizing:border-box; } body { max-width:1100px; margin:auto; padding:1.2rem; }
     h1 { margin:.2rem 0; } p { margin:.3rem 0 .8rem; color:var(--muted); }
-    header nav { display:flex; gap:.7rem; margin:.5rem 0; }
+    .editor-header { display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:.75rem 1.25rem; }
+    .editor-header nav { display:flex; flex-wrap:wrap; gap:.35rem; }
+    .editor-header nav a { padding:.35rem .65rem; border-radius:8px; text-decoration:none; }
+    .editor-header nav a[aria-current] { background:var(--soft); font-weight:700; }
+    .editor-header nav a:hover { background:var(--soft); }
+    .queue-link { display:inline-block; margin-bottom:.65rem; font-size:.9rem; text-decoration:none; }
+    .queue-link:hover { text-decoration:underline; }
+    .editor-header p { margin-bottom:0; }
     a { color:var(--accent); } .panel { padding:1rem; margin:1rem 0; border:1px solid var(--border); border-radius:14px; background:var(--panel); }
     .toolbar { display:flex; flex-wrap:wrap; gap:.6rem; align-items:center; }
     button { border:0; border-radius:8px; padding:.55rem .85rem; background:var(--accent); color:var(--accent-text); font:inherit; cursor:pointer; }
@@ -33,6 +35,7 @@
     .keyboard-capture { position:fixed; left:-10000px; top:0; width:1px; height:1px; opacity:0; }
     .message { min-height:1.5rem; color:var(--success); } .message.error { color:var(--error); }
     @media(max-width:600px) { body { padding:.7rem; } .panel { padding:.75rem; } }
+    {% include "_retro_theme.css" %}
   </style>
 </head>
 <body tabindex="-1">
@@ -49,8 +52,17 @@
     {% endif %}
     {% endfor %}
   </defs></svg>
-  <header><nav aria-label="Main tabs"><a href="/">Dashboard</a><a href="/annotations">Annotations</a><a href="/settings">Settings</a></nav><a id="back-to-queue" href="{{ batch.queue_url }}">← Back to annotation queue</a><h1>Label this frame</h1>
-    <p id="frame-caption">{{ batch.frames[batch.current].caption }}</p>
+  <header class="editor-header">
+    <div>
+      <a id="back-to-queue" class="queue-link" href="{{ batch.queue_url }}">← Back to annotation queue</a>
+      <h1 class="page-title">{% include "_title_rabbit.html" %}Label this <span>frame</span></h1>
+      <p id="frame-caption">{{ batch.frames[batch.current].caption }}</p>
+    </div>
+    <nav aria-label="Main tabs">
+      <a href="/">Dashboard</a>
+      <a href="/annotations" aria-current="location">Annotations</a>
+      <a href="/settings">Settings</a>
+    </nav>
   </header>
   <section class="panel">
     <p>Select a rabbit with the buttons or number keys, then drag with the left mouse button to draw its box. Click a box to select it. Saving with no boxes marks a frame as containing no visible rabbit.</p>

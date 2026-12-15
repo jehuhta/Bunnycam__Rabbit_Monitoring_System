@@ -4,12 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Train a model · Bunnycam</title>
-  <script>
-    try {
-      const theme = localStorage.getItem('bunnycam-theme');
-      if (['mauve', 'light', 'dark'].includes(theme)) document.documentElement.dataset.theme = theme;
-    } catch (_) {}
-  </script>
+  {% include "_theme_init.html" %}
   <style>
     :root {
       color-scheme:dark; --page:#1e1e2e; --panel:#181825; --border:#45475a;
@@ -39,12 +34,13 @@
     button.secondary { background:var(--panel); color:var(--accent); border:1px solid var(--border); }
     .actions { display:flex; flex-wrap:wrap; align-items:center; gap:1rem; margin-top:1rem; }
     button { font:inherit; padding:.55rem .85rem; border:0; border-radius:8px; background:var(--accent); color:var(--accent-text); cursor:pointer; }
+    {% include "_retro_theme.css" %}
   </style>
 </head>
 <body>
   <header>
     <a href="/annotations">← Annotations</a>
-    <h1>Train a model</h1>
+    <h1 class="page-title">{% include "_title_rabbit.html" %}Train a <span>model</span></h1>
     <p>Download a training kit for a box and run it on your desktop.</p>
   </header>
   <main>

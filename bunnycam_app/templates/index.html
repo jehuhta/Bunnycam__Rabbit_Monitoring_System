@@ -4,12 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Bunnycam · Rabbit monitor</title>
-  <script>
-    try {
-      const savedTheme = localStorage.getItem('bunnycam-theme');
-      if (['light', 'dark', 'mauve'].includes(savedTheme)) document.documentElement.dataset.theme = savedTheme;
-    } catch (_) {}
-  </script>
+  {% include "_theme_init.html" %}
   <style>
     :root {
       color-scheme:light; font:15px/1.5 system-ui,sans-serif;
@@ -37,6 +32,19 @@
       --bar:#313244; --bar-fill:#a6e3a1; --dot:#7f849c; --error-dot:#f38ba8;
       --preview:#11111b; --shadow:0 2px 14px #11111b88;
     }
+    [data-theme="retro"] header > div:first-child {
+      border-inline-start:4px solid var(--link);
+      padding-inline-start:.85rem;
+    }
+    [data-theme="retro"] nav a,
+    [data-theme="retro"] select,
+    [data-theme="retro"] .confidence-badge { border-radius:0; }
+    [data-theme="retro"] nav a[aria-current="page"] {
+      box-shadow:inset 0 -2px var(--accent);
+    }
+    .classic-legend { width:34px; height:34px; border-radius:50%; border:2px solid var(--border); }
+    .sighting-legend [hidden] { display:none; }
+    .pixel-legend { display:block; flex:none; width:34px; height:34px; }
     * { box-sizing:border-box; }
     body { max-width:1240px; margin:auto; padding:1.25rem; }
     h1,h2,h3,p { margin-top:0; } h1 { margin-bottom:.1rem; }
@@ -59,7 +67,6 @@
     .sightings-chart { width:100%; height:380px; display:block; }
     .sighting-legend { display:flex; align-items:center; gap:1.2rem; flex-wrap:wrap; margin:.6rem 0; }
     .legend-item { display:flex; align-items:center; gap:.45rem; }
-    .legend-icon { flex:none; width:34px; height:34px; border-radius:50%; overflow:hidden; border:2px solid var(--border); background:var(--soft2); }
     #aune-marker { border-color:#f38ba8; }
     #dippi-marker { border-color:#89b4fa; }
     .chart-note { min-height:1.4rem; }
@@ -122,11 +129,12 @@
     .notice { min-height:1.5rem; color:var(--success); }
     footer { margin:2rem 0 1rem; font-size:.85rem; }
     @media(max-width:520px) { body { padding:.8rem; } .panel { padding:.8rem; } }
+    {% include "_retro_theme.css" %}
   </style>
 </head>
 <body>
   <header>
-    <div><h1>Bunnycam</h1><p>Rabbit monitoring · dataset review · auto-updating camera previews</p></div>
+    <div><h1 class="page-title">{% include "_title_rabbit.html" %}Bunny<span>cam</span></h1><p>Rabbit monitoring · dataset review · auto-updating camera previews</p></div>
     <div class="row">
       <nav aria-label="Main tabs">
       <a href="/" aria-current="page">Dashboard</a>
@@ -135,7 +143,7 @@
     </nav>
     <label class="theme-picker" for="theme-select">Theme
       <select id="theme-select" aria-label="Choose color theme">
-        <option value="light">Light</option><option value="dark">Dark</option><option value="mauve">Catppuccin Mauve</option>
+        <option value="light">Light</option><option value="dark">Dark</option><option value="mauve">Catppuccin Mauve</option><option value="retro">Retro Pixel</option>
       </select>
     </label>
     </div>
@@ -209,12 +217,15 @@
               <option value="24">24 hrs</option><option value="12">12 hrs</option><option value="8">8 hrs</option><option value="4">4 hrs</option>
             </select>
           </label>
+          <label>Rabbit icons
+            <select id="rabbit-icon-style"><option value="pixel">Pixel</option><option value="classic">Classic</option></select>
+          </label>
           <label><input id="sightings-demo" type="checkbox"> Show demo visits</label>
         </div>
       </div>
       <div class="sighting-legend" aria-label="Chart legend">
         <span class="legend-item">
-          <svg id="aune-marker" class="legend-icon" xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" role="img" aria-label="Aune, brown rabbit">
+          <svg id="aune-marker" class="classic-legend" hidden xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" role="img" aria-label="Aune, brown rabbit">
             <rect width="64" height="64" fill="white"/>
             <ellipse cx="22" cy="21" rx="6" ry="15" fill="#c99566" transform="rotate(-20 22 21)"/>
             <ellipse cx="37" cy="20" rx="5" ry="15" fill="#d5a477" transform="rotate(5 37 20)"/>
@@ -222,10 +233,11 @@
             <circle cx="39" cy="39" r="2" fill="#30272a"/>
             <ellipse cx="49" cy="44" rx="5" ry="3.5" fill="#ecc0b6"/>
           </svg>
+          <canvas class="pixel-legend" data-pixel-rabbit="aune" width="34" height="34" aria-hidden="true"></canvas>
           <span>Aune</span>
         </span>
         <span class="legend-item">
-          <svg id="dippi-marker" class="legend-icon" xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" role="img" aria-label="Dippi, gray rabbit">
+          <svg id="dippi-marker" class="classic-legend" hidden xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" role="img" aria-label="Dippi, gray rabbit">
             <rect width="64" height="64" fill="white"/>
             <ellipse cx="22" cy="21" rx="6" ry="15" fill="#a1a4b8" transform="rotate(-20 22 21)"/>
             <ellipse cx="37" cy="20" rx="5" ry="15" fill="#b7bacd" transform="rotate(5 37 20)"/>
@@ -233,12 +245,13 @@
             <circle cx="39" cy="39" r="2" fill="#30272a"/>
             <ellipse cx="49" cy="44" rx="5" ry="3.5" fill="#ecc0b6"/>
           </svg>
+          <canvas class="pixel-legend" data-pixel-rabbit="dippi" width="34" height="34" aria-hidden="true"></canvas>
           <span>Dippi</span>
         </span>
       </div>
       <canvas id="sightings-chart" class="sightings-chart" role="img" aria-label="Scatter plot of rabbit visit start times by elapsed time before now and observed duration"></canvas>
       <p class="meta chart-note" id="sightings-chart-note" aria-live="polite">Waiting for model detections.</p>
-      <p class="meta">Each point represents one visit. Duration is the observed span from the first to last detected frame; a visit seen in one frame has a zero-second observed span. Detections separated by more than 90 seconds start a new visit.</p>
+      <p class="meta">Each point represents one visit. Duration is the observed span from the first to last detected frame; a visit seen in one frame has a zero-second observed span. Visits are tracked per camera. Weak or missed detections can stay within a visit while confidence decays across analyzed frames.</p>
     </section>
 
   </main>
@@ -250,18 +263,37 @@
     themeSelect.addEventListener('change', () => {
       document.documentElement.dataset.theme = themeSelect.value;
       try { localStorage.setItem('bunnycam-theme', themeSelect.value); } catch (_) {}
+      drawSightingsChart();
     });
     const sightingCanvas=document.querySelector('#sightings-chart');
     const sightingCtx=sightingCanvas.getContext('2d');
     const chartNote=document.querySelector('#sightings-chart-note');
-    const rabbitMarkers = {};
-    for (const [rabbit, border] of Object.entries({aune:'#f38ba8', dippi:'#89b4fa'})) {
-      const svg = document.querySelector(`#${rabbit}-marker`);
+    const rabbitBorders = {aune:'#f38ba8', dippi:'#89b4fa'};
+    const iconStyle = document.querySelector('#rabbit-icon-style');
+    const classicRabbits = {};
+    for (const rabbit of Object.keys(rabbitBorders)) {
+      const svg = document.querySelector('#' + rabbit + '-marker');
       const art = new Image();
+      classicRabbits[rabbit] = art;
       art.addEventListener('load', drawSightingsChart);
-      art.src = 'data:image/svg+xml,' + encodeURIComponent(new XMLSerializer().serializeToString(svg));
-      rabbitMarkers[rabbit] = {art, border};
+      const artwork = svg.cloneNode(true);
+      artwork.removeAttribute('hidden');
+      art.src = 'data:image/svg+xml,' + encodeURIComponent(new XMLSerializer().serializeToString(artwork));
     }
+    try {
+      if (localStorage.getItem('bunnycam-rabbit-icons') === 'classic') iconStyle.value = 'classic';
+    } catch (_) {}
+    function updateRabbitLegend() {
+      const classic = iconStyle.value === 'classic';
+      document.querySelectorAll('.classic-legend').forEach(icon => { icon.toggleAttribute('hidden', !classic); });
+      document.querySelectorAll('.pixel-legend').forEach(icon => { icon.hidden = classic; });
+    }
+    updateRabbitLegend();
+    iconStyle.addEventListener('change', () => {
+      try { localStorage.setItem('bunnycam-rabbit-icons', iconStyle.value); } catch (_) {}
+      updateRabbitLegend();
+      drawSightingsChart();
+    });
     let sightingVisits = [];
     let sightingsLoadFailed = false;
     const demoToggle = document.querySelector('#sightings-demo');
@@ -301,6 +333,32 @@
       const hours=Math.floor(seconds/3600),minutes=Math.floor((seconds%3600)/60);
       return minutes?`${hours}h ${minutes}m ago`:`${hours}h ago`;
     }
+    function drawPixelRabbit(context, x, y, border, rabbit) {
+      const sprite = [
+        '..##..##..', '..#+..+#..', '..#+..+#..', '..##..##..',
+        '..######..', '.########.', '.##o##o##.', '.########.',
+        '..##++##..', '...####...',
+      ];
+      const pixel = 3;
+      const left = Math.round(x) - 15, top = Math.round(y) - 15;
+      const colors = {'#':rabbit === 'aune' ? '#ce9460' : '#a6afcf', '+':'#ffb9c9', o:'#202039'};
+      context.fillStyle = '#fff3dc';
+      context.fillRect(left, top, 30, 30);
+      context.strokeStyle = border;
+      context.lineWidth = 2;
+      context.strokeRect(left, top, 30, 30);
+      sprite.forEach((row, rowIndex) => {
+        [...row].forEach((cell, columnIndex) => {
+          if (!colors[cell]) return;
+          context.fillStyle = colors[cell];
+          context.fillRect(left + columnIndex * pixel, top + rowIndex * pixel, pixel, pixel);
+        });
+      });
+    }
+    for (const canvas of document.querySelectorAll('[data-pixel-rabbit]')) {
+      const rabbit = canvas.dataset.pixelRabbit;
+      drawPixelRabbit(canvas.getContext('2d'), 17, 17, rabbitBorders[rabbit], rabbit);
+    }
     function drawSightingsChart(){
       const width=sightingCanvas.clientWidth;
       if(!width)return;
@@ -333,23 +391,26 @@
       }
       {
         visibleVisits.forEach(visit=>{
-          const marker = rabbitMarkers[visit.rabbit_id];
-          if (!marker) return;
+          const border = rabbitBorders[visit.rabbit_id];
+          if (!border) return;
           const x=plot.left+plotWidth*visit.age_seconds/(xAxisLimitHours*3600);
           const y=plot.bottom-plotHeight*Math.min(visit.duration_seconds/60,maxMinutes)/maxMinutes;
-          const icon = 30;
-          sightingCtx.save();sightingCtx.beginPath();sightingCtx.arc(x,y,icon/2+2,0,Math.PI*2);sightingCtx.fillStyle='white';sightingCtx.fill();sightingCtx.clip();
-          if (marker.art.naturalWidth) {
-            const scale = icon / Math.max(marker.art.naturalWidth, marker.art.naturalHeight);
-            const artWidth = marker.art.naturalWidth * scale;
-            const artHeight = marker.art.naturalHeight * scale;
-            sightingCtx.drawImage(marker.art, x - artWidth / 2, y - artHeight / 2, artWidth, artHeight);
+          if (iconStyle.value === 'classic') {
+            const art = classicRabbits[visit.rabbit_id];
+            sightingCtx.save();
+            sightingCtx.beginPath();
+            sightingCtx.arc(x, y, 16, 0, Math.PI * 2);
+            sightingCtx.fillStyle = 'white';
+            sightingCtx.fill();
+            sightingCtx.strokeStyle = border;
+            sightingCtx.lineWidth = 2;
+            sightingCtx.stroke();
+            sightingCtx.clip();
+            if (art.naturalWidth) sightingCtx.drawImage(art, x - 15, y - 15, 30, 30);
+            sightingCtx.restore();
           } else {
-            sightingCtx.fillStyle = marker.border;
-            sightingCtx.fillRect(x-icon/2, y-icon/2, icon, icon);
+            drawPixelRabbit(sightingCtx, x, y, border, visit.rabbit_id);
           }
-          sightingCtx.restore();
-          sightingCtx.strokeStyle=marker.border;sightingCtx.lineWidth=2;sightingCtx.beginPath();sightingCtx.arc(x,y,icon/2+1,0,Math.PI*2);sightingCtx.stroke();
         });
       }
       const visibleCount = visibleVisits.length;

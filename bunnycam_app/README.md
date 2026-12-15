@@ -18,7 +18,9 @@ Automatic image cleanup is disabled by default. Settings can expire unreviewed f
 
 Choose **Annotate** on a captured frame, select Aune or Dippi, and drag a box around each visible rabbit. Saving with no boxes marks a reviewed frame as a negative example and keeps it for training. Discarded frames are excluded from exports. From the Annotations tab, export a ZIP for each camera; it contains `images/train`, `images/val`, `labels/train`, `labels/val`, `dataset.yaml`, a ready-to-run `train_bunnycam.ipynb` notebook, and a README with counts and a sample training command. Open the notebook from the extracted folder and run its cells in order. Empty label files are included for negative examples. The current export uses a deterministic image-ID split for train and validation, so inspect it before training and avoid treating the validation result as final when frames are near-duplicates.
 
-Upload versioned checkpoints from **Settings → Detection model**. Each box has its own model selection; choose **No model selected** to pause that box. The worker only loads trusted checkpoints placed by the Pi operator in `bunnycam_app/pilot_weights`, outside the upload directory. A checkpoint in the upload list stays disabled until it is approved on the Pi.
+Upload the versioned `.onnx` file from the notebook or desktop training kit in **Settings → Detection model**. Choose it for the camera and save. The app expects the kit’s fixed 640-pixel YOLO11 export with embedded weights and Aune/Dippi labels. Legacy `.pt` checkpoints still require a trusted copy under `bunnycam_app/pilot_weights`.
+
+For a new Pi installation, install `requirements.txt` in the web environment and `requirements-detector-onnx.txt` in the detector environment alongside its existing Ultralytics dependencies.
 
 In the annotator, `1` selects Aune and `2` selects Dippi; use the left mouse button to drag a box. `R` resets all boxes, Space saves and advances, and `E` discards and advances. `←` / `→` moves through the current image filter. Matching buttons are also available.
 

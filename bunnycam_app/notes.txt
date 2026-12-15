@@ -3,11 +3,9 @@ Bunnycam prototype follow-up notes
 
 Sighting chart / visit tracking
 -------------------------------
-- The dashboard currently groups detected frames for the same rabbit into a visit while gaps are 90 seconds or less.
-- Visit duration is the observed span between the first and last detected frame; a one-frame visit has a duration of zero seconds.
-- This is a temporary estimate. Once the pilot has enough labeled visits to tune against, replace it with per-rabbit, per-camera confidence decay using elapsed time, separate enter/exit thresholds (hysteresis), and only successfully analyzed frames as negative evidence.
-- Camera outages or failed uploads must not lower a rabbit's confidence. Tune the decay rate and thresholds against labeled footage.
-- Use smoothed visit start/end times for the dashboard scatter plot and visit summaries.
+- Visits use per-rabbit, per-camera confidence decay across analyzed frames. A confirmed detection starts or reinforces a visit. Weak scores can sustain it.
+- About 90 seconds of analyzed frames with zero confidence closes a visit. Each analyzed frame contributes at most 30 seconds, so downtime does not count as negative evidence.
+- The chart shows the span between confirmed frames. A single-frame visit has a duration of zero seconds. Tune these thresholds against labeled footage.
 
 SQLite write durability
 -----------------------
