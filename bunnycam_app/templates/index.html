@@ -359,6 +359,7 @@
       const rabbit = canvas.dataset.pixelRabbit;
       drawPixelRabbit(canvas.getContext('2d'), 17, 17, rabbitBorders[rabbit], rabbit);
     }
+    let plottedVisits = [];
     function drawSightingsChart(){
       const width=sightingCanvas.clientWidth;
       if(!width)return;
@@ -368,6 +369,7 @@
       const style=getComputedStyle(document.documentElement);
       const muted=style.getPropertyValue('--muted').trim(),grid=style.getPropertyValue('--border').trim();
       sightingCtx.clearRect(0,0,width,height);
+      plottedVisits = [];
       const plot={left:66,right:width-30,top:18,bottom:height-50};
       const plotWidth=plot.right-plot.left,plotHeight=plot.bottom-plot.top;
       const visits = activeVisits();
@@ -395,6 +397,7 @@
           if (!border) return;
           const x=plot.left+plotWidth*visit.age_seconds/(xAxisLimitHours*3600);
           const y=plot.bottom-plotHeight*Math.min(visit.duration_seconds/60,maxMinutes)/maxMinutes;
+          plottedVisits.push({visit, x, y});
           if (iconStyle.value === 'classic') {
             const art = classicRabbits[visit.rabbit_id];
             sightingCtx.save();
@@ -423,7 +426,7 @@
       } else if (!visibleCount) {
         chartNote.textContent = `No visits in the last ${xAxisLimitHours} hours.`;
       } else {
-        chartNote.textContent = `${visibleCount} of ${visits.length} visits shown. Hover over a point for details.`;
+        chartNote.textContent = `${visibleCount} of ${visits.length} visits shown. Select a point to label its first detected frame.`;
       }
     }
 
@@ -439,22 +442,30 @@
       drawSightingsChart();
     }
     window.addEventListener('resize',drawSightingsChart);
-    sightingCanvas.addEventListener('pointermove',event=>{
-      if (!activeVisits().length) return;
-      const rect=sightingCanvas.getBoundingClientRect(),width=rect.width,height=rect.height;
-      const plot={left:66,right:width-30,top:18,bottom:height-50};
-      const visits = activeVisits();
-      const visibleVisits = visits.filter(visit=>visit.age_seconds<=xAxisLimitHours*3600);
-      const maxDuration = visibleVisits.reduce((longest, visit) => Math.max(longest, visit.duration_seconds), 0);
-      const maxMinutes=Math.max(5,Math.ceil(maxDuration/60/5)*5);
-      let nearest=null,distance=Infinity;
-      for(const visit of visibleVisits){
-        const x=plot.left+(plot.right-plot.left)*visit.age_seconds/(xAxisLimitHours*3600);
-        const y=plot.bottom-(plot.bottom-plot.top)*Math.min(visit.duration_seconds/60,maxMinutes)/maxMinutes;
-        const d=Math.hypot(event.clientX-rect.left-x,event.clientY-rect.top-y);
-        if(d<distance){nearest=visit;distance=d}
+    function visitAtPointer(event) {
+      const rect = sightingCanvas.getBoundingClientRect();
+      let nearest = null, distance = 20;
+      for (const {visit, x, y} of plottedVisits) {
+        const offset = Math.hypot(event.clientX - rect.left - x, event.clientY - rect.top - y);
+        if (offset <= distance) {
+          nearest = visit;
+          distance = offset;
+        }
       }
-      sightingCanvas.title=nearest&&distance<20?`${nearest.rabbit_id==='aune'?'Aune':'Dippi'} · ${nearest.time_label} · ${formatVisitAge(nearest.age_seconds)} · ${formatVisitDuration(nearest.duration_seconds)} · ${nearest.frames} detected frame${nearest.frames===1?'':'s'}`:'Rabbit visits over time';
+      return nearest;
+    }
+    sightingCanvas.addEventListener('pointermove', event => {
+      const visit = visitAtPointer(event);
+      sightingCanvas.style.cursor = visit?.start_capture_id ? 'pointer' : '';
+      sightingCanvas.title = visit
+        ? `${visit.rabbit_id === 'aune' ? 'Aune' : 'Dippi'} · ${visit.time_label} · ${formatVisitAge(visit.age_seconds)} · ${formatVisitDuration(visit.duration_seconds)} · ${visit.frames} detected frame${visit.frames === 1 ? '' : 's'}`
+        : 'Rabbit visits over time';
+    });
+    sightingCanvas.addEventListener('click', event => {
+      const visit = visitAtPointer(event);
+      if (visit?.start_capture_id) {
+        window.location.assign(`/annotate/${encodeURIComponent(visit.start_capture_id)}`);
+      }
     });
     refreshSightings();setInterval(refreshSightings,30000);
     const formatAge = seconds => {

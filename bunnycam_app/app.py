@@ -1396,7 +1396,7 @@ def sighting_visits():
     cutoff = (now - timedelta(days=30)).isoformat(timespec="seconds")
     with closing(connect_db()) as db:
         rows = db.execute(
-            """SELECT c.device_id, c.received_at, r.rabbit_id, rs.confidence,
+            """SELECT c.id AS capture_id, c.device_id, c.received_at, r.rabbit_id, rs.confidence,
                       json_extract(m.overlay, '$.scores.' || r.rabbit_id) AS score,
                       json_extract(m.overlay, '$.sighting_threshold') AS threshold
                FROM captures c
@@ -1418,6 +1418,7 @@ def sighting_visits():
                 "rabbit_id": key[1],
                 "device_id": key[0],
                 "start_at": local_start.isoformat(),
+                "start_capture_id": visit["start_capture_id"],
                 "time_label": local_start.strftime("%Y-%m-%d %H:%M"),
                 "age_seconds": max(0, int((now - visit["start"]).total_seconds())),
                 "duration_seconds": int((visit["end"] - visit["start"]).total_seconds()),
@@ -1433,8 +1434,10 @@ def sighting_visits():
             confirmed = row["confidence"] is not None
             if visit is None:
                 if confirmed:
-                    active[key] = {"start": observed, "end": observed, "last_frame": observed,
-                                   "frames": 1, "level": 1.0}
+                    active[key] = {
+                        "start": observed, "start_capture_id": row["capture_id"],
+                        "end": observed, "last_frame": observed, "frames": 1, "level": 1.0,
+                    }
                 continue
 
             # A single analyzed frame represents at most one normal camera interval.
