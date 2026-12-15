@@ -1380,7 +1380,8 @@ def status():
 def sighting_visits():
     """Group nearby detector frames into observed rabbit visits from the last 30 days."""
     zone = ZoneInfo(get_settings()["timezone"])
-    cutoff = (datetime.now(timezone.utc) - timedelta(days=30)).isoformat(timespec="seconds")
+    now = datetime.now(timezone.utc)
+    cutoff = (now - timedelta(days=30)).isoformat(timespec="seconds")
     with closing(connect_db()) as db:
         rows = db.execute(
             """SELECT rs.rabbit_id, rs.detected_at
@@ -1400,7 +1401,7 @@ def sighting_visits():
             "rabbit_id": rabbit_id,
             "start_at": local_start.isoformat(),
             "time_label": local_start.strftime("%Y-%m-%d %H:%M"),
-            "time_minutes": local_start.hour * 60 + local_start.minute + local_start.second / 60,
+            "age_seconds": max(0, int((now - visit["start"]).total_seconds())),
             "duration_seconds": max(0, int((visit["end"] - visit["start"]).total_seconds())),
             "frames": visit["frames"],
         })
