@@ -199,7 +199,10 @@
 
     <section class="panel" aria-labelledby="sightings-chart-title">
       <div class="row">
-        <div><h2 id="sightings-chart-title">Rabbit visits by time of day</h2></div>
+        <div>
+          <h2 id="sightings-chart-title">Rabbit visits by time of day</h2>
+          <p class="meta" style="margin:0">Visit start · hours after midnight · {{ settings.timezone }}</p>
+        </div>
         <div class="row">
           <label for="sightings-x-limit">X-axis limit
             <select id="sightings-x-limit" aria-label="X-axis upper limit in hours">
@@ -233,7 +236,7 @@
           <span>Dippi</span>
         </span>
       </div>
-      <canvas id="sightings-chart" class="sightings-chart" role="img" aria-label="Scatter plot of rabbit visit start time and observed duration"></canvas>
+      <canvas id="sightings-chart" class="sightings-chart" role="img" aria-label="Scatter plot of rabbit visit start time, shown as local hours after midnight, and observed duration"></canvas>
       <p class="meta chart-note" id="sightings-chart-note" aria-live="polite">Waiting for model detections.</p>
       <p class="meta">Each point represents one visit. Duration is the observed span from the first to last detected frame; a visit seen in one frame has a zero-second observed span. Detections separated by more than 90 seconds start a new visit.</p>
     </section>
