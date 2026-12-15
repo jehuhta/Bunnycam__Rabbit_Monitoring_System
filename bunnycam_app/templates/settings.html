@@ -74,21 +74,29 @@
     <section class="panel" aria-labelledby="model-title">
       <div class="row">
         <div><h2 id="model-title">Detection model</h2><p class="muted">Upload and select a versioned model checkpoint.</p></div>
-        <span class="status">Prototype inference</span>
+
       </div>
-      <div class="row">
-        <label for="active-model">Selected model
-          <select id="active-model">
-            <option value="" {% if not active_model %}selected{% endif %}>No model selected</option>
+      {% set approved_names = models|selectattr('approved')|map(attribute='filename')|list %}
+      <div class="grid">
+        {% for camera in cameras %}
+        {% set selected = camera_models.get(camera.device_id) %}
+        <label>{{ camera.label }}
+          <select data-camera-model="{{ camera.device_id }}" data-camera-label="{{ camera.label }}">
+            <option value="" {% if selected not in approved_names %}selected{% endif %}>No model selected</option>
             {% for model in models %}
-            <option value="{{ model.filename }}" {% if active_model == model.filename %}selected{% endif %}>{{ model.label }}</option>
+            <option value="{{ model.filename }}" {% if not model.approved %}disabled{% elif selected == model.filename %}selected{% endif %}>
+              {{ model.label }}{% if not model.approved %} · needs Pi approval{% endif %}
+            </option>
             {% endfor %}
           </select>
         </label>
+        {% endfor %}
+      </div>
+      <div class="row">
         <label for="model-file">Upload .pt checkpoint
           <input id="model-file" type="file" accept=".pt,application/octet-stream">
         </label>
-        <button type="button" id="upload-model">Upload and select</button>
+        <button type="button" id="upload-model">Upload model</button>
       </div>
       <p class="notice" id="model-message" role="status" aria-live="polite"></p>
     </section>
@@ -232,32 +240,60 @@
     const themeSelect=document.querySelector('#theme-select');
     themeSelect.value=document.documentElement.dataset.theme||'mauve';
     themeSelect.addEventListener('change',()=>{document.documentElement.dataset.theme=themeSelect.value;try{localStorage.setItem('bunnycam-theme',themeSelect.value)}catch(_){}});
-    const modelSelect=document.querySelector('#active-model');
-    const modelFile=document.querySelector('#model-file');
-    const modelMessage=document.querySelector('#model-message');
-    async function saveActiveModel(filename){
-      const response=await fetch('/api/models/active',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({filename})});
-      const result=await response.json();
-      if(!response.ok) throw new Error(result.detail||'Could not select model');
-      modelMessage.textContent=filename?`Selected ${filename.replace(/\.pt$/i,'')}.`:'No model selected.';
-    }
-    modelSelect.addEventListener('change',async()=>{
-      modelSelect.disabled=true;
-      try{await saveActiveModel(modelSelect.value)}catch(error){modelMessage.textContent=error.message}
-      finally{modelSelect.disabled=false}
+    const modelSelectors = document.querySelectorAll('[data-camera-model]');
+    const modelFile = document.querySelector('#model-file');
+    const modelMessage = document.querySelector('#model-message');
+    modelSelectors.forEach(select => {
+      let previous = select.value;
+      select.addEventListener('change', async () => {
+        select.disabled = true;
+        const filename = select.value;
+        try {
+          const response = await fetch('/api/models/active', {
+            method:'POST', headers:{'Content-Type':'application/json'},
+            body:JSON.stringify({filename, device:select.dataset.cameraModel}),
+          });
+          const result = await response.json();
+          if (!response.ok) throw new Error(result.detail || 'Could not select model');
+          previous = filename;
+          modelMessage.textContent = filename
+            ? `${select.dataset.cameraLabel}: selected ${filename.replace(/\.pt$/i, '')}.`
+            : `${select.dataset.cameraLabel}: detection paused.`;
+        } catch (error) {
+          select.value = previous;
+          modelMessage.textContent = error.message;
+        } finally {
+          select.disabled = false;
+        }
+      });
     });
-    document.querySelector('#upload-model').addEventListener('click',async event=>{
-      const file=modelFile.files[0];
-      if(!file){modelMessage.textContent='Choose a .pt checkpoint first.';return}
-      const button=event.currentTarget;button.disabled=true;modelMessage.textContent='Uploading model…';
-      try{
-        const upload=await fetch(`/api/models/upload?filename=${encodeURIComponent(file.name)}`,{method:'PUT',headers:{'Content-Type':'application/octet-stream'},body:file});
-        const result=await upload.json();
-        if(!upload.ok) throw new Error(result.detail||'Could not upload model');
-        await saveActiveModel(result.filename);
-        modelSelect.add(new Option(result.filename.replace(/\.pt$/i,''),result.filename,true,true));modelFile.value='';
-      }catch(error){modelMessage.textContent=error.message}
-      finally{button.disabled=false}
+    document.querySelector('#upload-model').addEventListener('click', async event => {
+      const file = modelFile.files[0];
+      if (!file) {
+        modelMessage.textContent = 'Choose a .pt checkpoint first.';
+        return;
+      }
+      const button = event.currentTarget;
+      button.disabled = true;
+      modelMessage.textContent = 'Uploading model…';
+      try {
+        const response = await fetch(`/api/models/upload?filename=${encodeURIComponent(file.name)}`, {
+          method:'PUT', headers:{'Content-Type':'application/octet-stream'}, body:file,
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.detail || 'Could not upload model');
+        modelSelectors.forEach(select => {
+          const option = new Option(`${result.filename.replace(/\.pt$/i, '')} · needs Pi approval`, result.filename);
+          option.disabled = true;
+          select.add(option);
+        });
+        modelFile.value = '';
+        modelMessage.textContent = 'Uploaded. Approve this checkpoint on the Pi before selecting it.';
+      } catch (error) {
+        modelMessage.textContent = error.message;
+      } finally {
+        button.disabled = false;
+      }
     });
     const formatBytes=bytes=>{const units=['B','KB','MB','GB','TB'];let i=0,value=bytes;while(value>=1024&&i<units.length-1){value/=1024;i++}return `${value.toFixed(i===0?0:1)} ${units[i]}`};
     async function refreshStorage(){

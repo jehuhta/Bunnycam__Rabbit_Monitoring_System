@@ -25,6 +25,7 @@ from fastapi.templating import Jinja2Templates
 from PIL import Image, UnidentifiedImageError
 from starlette.background import BackgroundTask
 
+from detector_models import MODEL_NAME_PATTERN, approved_checkpoint, model_assignments
 from training_kit.config import DEVICES, MODELS, NUMBERS, OPTIMIZERS, training_config
 
 
@@ -37,7 +38,6 @@ PILOT_HEARTBEAT = Path(os.environ.get("XDG_RUNTIME_DIR") or DATA_DIR) / "bunnyca
 MAX_IMAGE_BYTES = 10 * 1024 * 1024
 MAX_MODEL_BYTES = 1024 * 1024 * 1024
 ID_PATTERN = re.compile(r"[^A-Za-z0-9_-]")
-MODEL_NAME_PATTERN = re.compile(r"Model ([0-9]+)\.([0-9]+)-([A-Za-z0-9_]+)\.pt", re.IGNORECASE)
 DEFAULT_CAMERAS = {
     "bunnycam-cam-1": "Box 1",
     "bunnycam-cam-2": "Box 2",
@@ -162,7 +162,8 @@ def model_files() -> list[Path]:
 
 def model_entries() -> list[dict]:
     return [
-        {"filename": model.name, "label": model.stem, "size_bytes": model.stat().st_size}
+        {"filename": model.name, "label": model.stem, "size_bytes": model.stat().st_size,
+         "approved": approved_checkpoint(model.name) is not None}
         for model in model_files()
     ]
 
@@ -538,6 +539,11 @@ def dashboard(request: Request):
 def settings_page(request: Request):
     settings = get_settings()
     cameras = camera_status(settings)
+    with closing(connect_db()) as db:
+        default_model, assignments = model_assignments(db)
+    camera_models = {
+        device: assignments.get(device, default_model) for device in settings["camera_labels"]
+    }
     return templates.TemplateResponse(
         request=request,
         name="settings.html",
@@ -547,7 +553,7 @@ def settings_page(request: Request):
             "storage": storage_status(settings["low_storage_percent"]),
             "models": model_entries(),
             "timezones": sorted(available_timezones() | {"UTC", settings["timezone"]}, key=lambda name: (name != "UTC", name)),
-            "active_model": active_model_name(),
+            "camera_models": camera_models,
             "format_bytes": format_bytes,
         },
     )
@@ -1075,10 +1081,15 @@ def export_dataset(
 
 @app.get("/api/models")
 def get_models():
+    with closing(connect_db()) as db:
+        default, assignments = model_assignments(db)
     return {
         "models": model_entries(),
-        "active_model": active_model_name(),
-        "inference": "not_connected",
+        "active_model": default,
+        "camera_models": {
+            device: assignments.get(device, default) for device in get_settings()["camera_labels"]
+        },
+        "inference": "running" if pilot_detector_status() else "inactive",
     }
 
 
@@ -1129,17 +1140,25 @@ async def select_active_model(request: Request):
     filename = payload.get("filename") or None
     if filename is not None:
         if not isinstance(filename, str) or not MODEL_NAME_PATTERN.fullmatch(filename):
-            raise HTTPException(status_code=422, detail="Invalid model filename")
+            raise HTTPException(422, "Invalid model filename")
         if not (MODEL_DIR / filename).is_file():
-            raise HTTPException(status_code=404, detail="Model file not found")
+            raise HTTPException(404, "Model file not found")
+        if approved_checkpoint(filename) is None:
+            raise HTTPException(409, "This checkpoint needs approval on the Pi before it can run.")
+    device = payload.get("device")
+    setting_key = "active_model"
+    if device is not None:
+        if not isinstance(device, str) or device not in get_settings()["camera_labels"]:
+            raise HTTPException(422, "Choose a known camera.")
+        setting_key = f"camera_model:{device}"
     with closing(connect_db()) as db:
         db.execute(
-            "INSERT INTO app_settings (setting_key, setting_value) VALUES ('active_model', ?) "
+            "INSERT INTO app_settings (setting_key, setting_value) VALUES (?, ?) "
             "ON CONFLICT(setting_key) DO UPDATE SET setting_value=excluded.setting_value",
-            (json.dumps(filename),),
+            (setting_key, json.dumps(filename)),
         )
         db.commit()
-    return {"ok": True, "active_model": filename, "inference": "not_connected"}
+    return {"ok": True, "active_model": filename, "device": device}
 
 
 @app.post("/api/captures/cleanup")

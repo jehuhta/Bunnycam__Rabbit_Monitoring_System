@@ -23,7 +23,7 @@ Prototype detector pilot
 ------------------------
 - The Pi pilot uses runs/detect/train-15/weights/best.pt (YOLO11s) as Model 0.01-Prototype_Train15.pt.
 - The systemd user service bunnycam-pilot runs in a separate Python environment. It uses two CPU threads and checks the newest recent frame from each camera every five seconds.
-- Selecting the prototype in Settings enables inference. Selecting No model pauses it. The worker loads only the repository checkpoint from pilot_weights, outside the upload directory.
+- Each box selects its own checkpoint in Settings. Selecting No model pauses that box. The worker loads approved checkpoints from pilot_weights, outside the upload directory. Only copy checkpoints you own or explicitly trust into that folder.
 - The pilot records candidate scores down to 5%. Scores of 35% or higher count as sightings. Use separate visits and empty frames to validate the pilot before tuning visit smoothing.
 
 Configurable boxes and animals

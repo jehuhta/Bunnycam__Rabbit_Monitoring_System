@@ -158,7 +158,7 @@
           {% endif %}
           <svg data-camera-overlay aria-hidden="true"></svg>
         </div>
-        <p class="meta">Camera {{ camera.device_id }} · Latest upload <span data-camera-age>{{ format_age(camera.age_seconds) }}</span></p>
+        <p class="meta">Camera {{ camera.device_id }} · Latest upload <span data-camera-age>{{ format_age(camera.age_seconds) }}</span><span data-camera-model-name></span></p>
         <div class="meta camera-confidence" data-camera-confidence aria-label="Model confidence"></div>
       </article>
       {% endfor %}
@@ -167,7 +167,7 @@
     <section class="panel" aria-labelledby="rabbit-activity-title" style="--warning-color:{{ settings.rabbit_alerts.warning_color }};--alert-color:{{ settings.rabbit_alerts.alert_color }}">
       <div class="row">
         <div><h2 id="rabbit-activity-title">Last seen at either box</h2><p class="muted">Time since the detector last identified each rabbit.</p></div>
-        <span id="detector-state" class="status {{ 'online' if pilot_active else 'unknown' }}">{{ 'Prototype detector active' if pilot_active else 'Detector inactive' }}</span>
+        <span id="detector-state" class="status {{ 'online' if pilot_active else 'unknown' }}">{{ 'Detector active' if pilot_active else 'Detector inactive' }}</span>
       </div>
       <div class="rabbit-grid">
         {% for rabbit in rabbits %}
@@ -469,7 +469,7 @@
           : [];
         showCameraConfidence();
         const detector = document.querySelector('#detector-state');
-        detector.textContent = pilotActive ? 'Prototype detector active' : 'Detector inactive';
+        detector.textContent = pilotActive ? 'Detector active' : 'Detector inactive';
         detector.className = pilotActive ? 'status online' : 'status unknown';
         data.cameras.forEach(camera => {
           const card = document.querySelector(`[data-camera="${CSS.escape(camera.device_id)}"]`);
@@ -495,6 +495,8 @@
             }
           }
           const frame = data.pilot_frames?.[camera.device_id];
+          card.querySelector('[data-camera-model-name]').textContent = frame?.model
+            ? ` · ${frame.model.replace(/\.pt$/i, '')}` : '';
           const matchingFrame = frame?.capture_id === camera.latest_id ? frame : null;
           renderConfidence(card.querySelector('[data-camera-confidence]'), matchingFrame, pilotActive);
           const render = () => renderPilotOverlay(overlay,
