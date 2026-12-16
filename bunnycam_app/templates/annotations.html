@@ -49,6 +49,7 @@
       justify-content:start;
     }
     .filter-footer { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.65rem; margin-top:.85rem; }
+    .filter-buttons { display:flex; flex-wrap:wrap; align-items:center; gap:.5rem; }
     .queue-pagination { display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:.8rem; margin:.9rem 0; }
     .capture-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,240px),1fr)); gap:1rem; }
     .dataset-stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:.65rem; margin:.9rem 0; }
@@ -110,9 +111,9 @@
     {% endfor %}
   </defs></svg>
   <header>
-    <div><h1 class="page-title">{% include "_title_rabbit.html" %}Bunny<span>cam</span></h1><p class="muted">Frame labeling and dataset export</p></div>
+    <div><h1 class="page-title">{% include "_title_rabbit.html" %}<span>Annotations</span></h1><p class="muted">Frame labeling and dataset export</p></div>
     <div class="topline">
-      <nav aria-label="Main tabs"><a href="/">Dashboard</a><a href="/annotations" aria-current="page">Annotations</a><a href="/settings">Settings</a></nav>
+      <nav aria-label="Main tabs"><a href="/">Dashboard</a><a href="/annotations" aria-current="page">Annotations</a><a href="/views">Views</a><a href="/settings">Settings</a></nav>
       <label>Theme <select id="theme-select"><option value="light">Light</option><option value="dark">Dark</option><option value="mauve">Catppuccin Mauve</option><option value="retro">Retro Pixel</option></select></label>
     </div>
   </header>
@@ -174,7 +175,10 @@
         </div>
         <div class="filter-footer">
           <span class="muted">{{ settings.timezone }} · Confidence filters match recorded scores</span>
-          <button type="submit">Apply filters</button>
+          <div class="filter-buttons">
+            <a class="button-link secondary" href="/annotations?state={{ state }}">Reset filters</a>
+            <button type="submit">Apply filters</button>
+          </div>
         </div>
       </form>
       <section aria-label="Dataset balance">

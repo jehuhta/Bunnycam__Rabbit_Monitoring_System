@@ -23,6 +23,8 @@ from fastapi import Body, FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 from PIL import Image, UnidentifiedImageError
+from pydantic import BaseModel, ConfigDict, Field
+from visit_query import COLUMNS as VISIT_QUERY_COLUMNS, query_visits
 from starlette.background import BackgroundTask
 
 from onnx_model import MAX_ONNX_BYTES, validate_onnx
@@ -248,6 +250,16 @@ def init_db() -> None:
             )"""
         )
         db.execute(
+            """CREATE TABLE IF NOT EXISTS visit_records (
+                visit_id TEXT PRIMARY KEY,
+                rabbit_id TEXT NOT NULL CHECK (rabbit_id IN ('aune', 'dippi')),
+                device_id TEXT NOT NULL,
+                start_at TEXT NOT NULL,
+                duration_seconds INTEGER NOT NULL CHECK (duration_seconds BETWEEN 0 AND 86400),
+                hidden INTEGER NOT NULL DEFAULT 0 CHECK (hidden IN (0, 1))
+            )"""
+        )
+        db.execute(
             """CREATE TABLE IF NOT EXISTS model_overlays (
                 capture_id TEXT PRIMARY KEY REFERENCES captures(id) ON DELETE CASCADE,
                 overlay TEXT NOT NULL
@@ -398,10 +410,19 @@ def rabbit_status(settings: dict) -> list[dict]:
     with closing(connect_db()) as db:
         latest = {
             rabbit_id: db.execute(
-                """SELECT rs.confidence, rs.detected_at, c.device_id
-                   FROM rabbit_sightings rs JOIN captures c ON c.id = rs.capture_id
-                   WHERE rs.rabbit_id = ? ORDER BY rs.detected_at DESC, rs.capture_id DESC LIMIT 1""",
-                (rabbit_id,),
+                """SELECT confidence, detected_at, device_id FROM (
+                    SELECT * FROM (
+                        SELECT rs.confidence, rs.detected_at, c.device_id
+                        FROM rabbit_sightings rs JOIN captures c ON c.id = rs.capture_id
+                        WHERE rs.rabbit_id = ?
+                        ORDER BY rs.detected_at DESC, rs.capture_id DESC LIMIT 1
+                    )
+                    UNION ALL
+                    SELECT NULL, datetime(start_at, '+' || duration_seconds || ' seconds'), device_id
+                    FROM visit_records
+                    WHERE rabbit_id = ? AND hidden = 0 AND visit_id GLOB 'manual:*'
+                ) ORDER BY julianday(detected_at) DESC LIMIT 1""",
+                (rabbit_id, rabbit_id),
             ).fetchone()
             for rabbit_id in RABBIT_IDS
         }
@@ -1386,9 +1407,26 @@ def status():
     }
 
 
+@app.get("/views", response_class=HTMLResponse)
+def views(request: Request):
+    settings = get_settings()
+    today = datetime.now(ZoneInfo(settings["timezone"])).date()
+    return templates.TemplateResponse(
+        request=request,
+        name="views.html",
+        context={
+            "timezone": settings["timezone"],
+            "today": today.isoformat(),
+            "oldest": (today - timedelta(days=29)).isoformat(),
+            "yesterday": (today - timedelta(days=1)).isoformat(),
+            "cameras": settings["camera_labels"],
+        },
+    )
+
+
 @app.get("/api/sighting-visits")
 def sighting_visits():
-    """Estimate visits from per-camera detection scores and analyzed frames."""
+    """Estimate visits from camera detections and apply user records."""
     decay_seconds = 90
     exit_level = math.exp(-1)
     zone = ZoneInfo(get_settings()["timezone"])
@@ -1415,6 +1453,8 @@ def sighting_visits():
             visit = active.pop(key)
             local_start = visit["start"].astimezone(zone)
             visits.append({
+                "visit_id": f"detected:{visit['start_capture_id']}:{key[1]}",
+                "source": "detected",
                 "rabbit_id": key[1],
                 "device_id": key[0],
                 "start_at": local_start.isoformat(),
@@ -1455,8 +1495,138 @@ def sighting_visits():
 
         for key in tuple(active):
             finish(key)
-    visits.sort(key=lambda visit: visit["age_seconds"], reverse=True)
+        adjusted = {visit["visit_id"]: visit for visit in visits}
+        for record in db.execute("SELECT * FROM visit_records"):
+            visit_id = record["visit_id"]
+            original = adjusted.pop(visit_id, {})
+            started = datetime.fromisoformat(record["start_at"])
+            if record["hidden"] or started < now - timedelta(days=30):
+                continue
+            local_start = started.astimezone(zone)
+            adjusted[visit_id] = {
+                "visit_id": visit_id,
+                "source": "manual" if visit_id.startswith("manual:") else "corrected",
+                "rabbit_id": record["rabbit_id"],
+                "device_id": record["device_id"],
+                "start_at": local_start.isoformat(),
+                "time_label": local_start.strftime("%Y-%m-%d %H:%M"),
+                "age_seconds": max(0, int((now - started).total_seconds())),
+                "duration_seconds": record["duration_seconds"],
+                "frames": original.get("frames", 0),
+                "start_capture_id": original.get("start_capture_id"),
+            }
+    visits = sorted(adjusted.values(), key=lambda visit: visit["age_seconds"], reverse=True)
     return {"visits": visits, "days": 30, "decay_seconds": decay_seconds}
+
+
+class VisitInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    rabbit_id: Literal["aune", "dippi"]
+    device_id: str = Field(min_length=1, max_length=100)
+    start_at: str = Field(min_length=16, max_length=40)
+    duration_seconds: int = Field(strict=True, ge=0, le=86400)
+
+
+class VisitSqlInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    sql: str = Field(min_length=1, max_length=4000)
+
+
+@app.get("/visits", response_class=HTMLResponse)
+def visit_records_page(request: Request):
+    settings = get_settings()
+    return templates.TemplateResponse(
+        request=request,
+        name="visit_records.html",
+        context={
+            "timezone": settings["timezone"],
+            "cameras": settings["camera_labels"],
+            "columns": VISIT_QUERY_COLUMNS,
+        },
+    )
+
+
+def visit_values(payload: VisitInput):
+    settings = get_settings()
+    if payload.device_id not in settings["camera_labels"]:
+        raise HTTPException(422, "Choose a known box.")
+    try:
+        started = datetime.fromisoformat(payload.start_at)
+        if started.tzinfo is None:
+            zone = ZoneInfo(settings["timezone"])
+            local = started
+            started = started.replace(tzinfo=zone)
+            if started.astimezone(timezone.utc).astimezone(zone).replace(tzinfo=None) != local:
+                raise ValueError("Nonexistent local time")
+        started = started.astimezone(timezone.utc)
+    except (ValueError, OverflowError) as exc:
+        raise HTTPException(422, "Enter a valid local start date and time.") from exc
+    now = datetime.now(timezone.utc)
+    if started < now - timedelta(days=30):
+        raise HTTPException(422, "Choose a start within the last 30 days.")
+    if started > now - timedelta(seconds=payload.duration_seconds):
+        raise HTTPException(422, "The visit must have ended by now.")
+    return payload.rabbit_id, payload.device_id, started.isoformat(timespec="seconds"), payload.duration_seconds
+
+
+@app.post("/api/visits", status_code=201)
+def create_visit(payload: VisitInput):
+    values = visit_values(payload)
+    visit_id = f"manual:{secrets.token_hex(12)}"
+    with closing(connect_db()) as db, db:
+        db.execute(
+            "INSERT INTO visit_records (visit_id, rabbit_id, device_id, start_at, duration_seconds) "
+            "VALUES (?, ?, ?, ?, ?)", (visit_id, *values),
+        )
+    return {"visit_id": visit_id}
+
+
+def current_visit(visit_id: str):
+    for visit in sighting_visits()["visits"]:
+        if visit["visit_id"] == visit_id:
+            return visit
+    raise HTTPException(404, "Visit not found. Refresh the list and try again.")
+
+
+@app.put("/api/visits/{visit_id}")
+def edit_visit(visit_id: str, payload: VisitInput):
+    current_visit(visit_id)
+    values = visit_values(payload)
+    with closing(connect_db()) as db, db:
+        cursor = db.execute(
+            """INSERT INTO visit_records (visit_id, rabbit_id, device_id, start_at, duration_seconds)
+               VALUES (?, ?, ?, ?, ?)
+               ON CONFLICT(visit_id) DO UPDATE SET rabbit_id=excluded.rabbit_id,
+                   device_id=excluded.device_id, start_at=excluded.start_at,
+                   duration_seconds=excluded.duration_seconds
+               WHERE visit_records.hidden = 0""", (visit_id, *values),
+        )
+        if not cursor.rowcount:
+            raise HTTPException(409, "This visit was already deleted.")
+    return {"ok": True}
+
+
+@app.delete("/api/visits/{visit_id}")
+def delete_visit(visit_id: str):
+    visit = current_visit(visit_id)
+    with closing(connect_db()) as db, db:
+        db.execute(
+            """INSERT INTO visit_records (visit_id, rabbit_id, device_id, start_at, duration_seconds, hidden)
+               VALUES (?, ?, ?, ?, ?, 1)
+               ON CONFLICT(visit_id) DO UPDATE SET hidden=1""",
+            (visit_id, visit["rabbit_id"], visit["device_id"],
+             datetime.fromisoformat(visit["start_at"]).astimezone(timezone.utc).isoformat(),
+             min(86400, visit["duration_seconds"])),
+        )
+    return {"ok": True}
+
+
+@app.post("/api/visits/query")
+def visit_sql(payload: VisitSqlInput):
+    try:
+        return query_visits(sighting_visits()["visits"], payload.sql)
+    except (sqlite3.Error, OverflowError, UnicodeError) as exc:
+        raise HTTPException(400, f"Query could not run: {exc}") from exc
 
 
 @app.put("/api/captures/{capture_id}/detections")

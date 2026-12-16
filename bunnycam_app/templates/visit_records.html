@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en" data-theme="mauve">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Visit records · Bunnycam</title>
+  {% include "_theme_init.html" %}
+  <style>
+    :root { color-scheme:light; --page:#f3f5fa; --text:#202638; --panel:#fff; --border:#dce2ef; --muted:#5f6b80; --soft:#f5f7fc; --soft2:#edf1f8; --accent:#3256a8; --accent-text:#fff; --link:#304f99; --accent-soft:#e4ecff; --secondary:#e8edf7; --secondary-border:#8b98b0; --input:#fff; --warning:#dfaa34; --alert:#d24b62; font:15px/1.5 system-ui,sans-serif; background:var(--page); color:var(--text); }
+    :root[data-theme="dark"] { color-scheme:dark; --page:#17191f; --text:#e5e7ee; --panel:#22252d; --border:#353944; --muted:#a2a8b5; --soft:#292d36; --soft2:#252a33; --accent:#9ab9ff; --accent-text:#151b2a; --link:#b0c7ff; --accent-soft:#293753; --secondary:#515966; --secondary-border:#737b88; --input:#191c23; --warning:#f9e2af; --alert:#ffb4a8; }
+    :root[data-theme="mauve"] { color-scheme:dark; --page:#1e1e2e; --text:#cdd6f4; --panel:#181825; --border:#45475a; --muted:#a6adc8; --soft:#313244; --soft2:#242436; --accent:#cba6f7; --accent-text:#1e1e2e; --link:#cba6f7; --accent-soft:#313244; --secondary:#585b70; --secondary-border:#7d8098; --input:#1e1e2e; --warning:#f9e2af; --alert:#f38ba8; }
+    * { box-sizing:border-box; }
+    body { max-width:1240px; margin:auto; padding:1.25rem; }
+    header, .row, nav { display:flex; flex-wrap:wrap; align-items:center; gap:.65rem; }
+    header, .row { justify-content:space-between; }
+    header p { margin:.25rem 0 0; }
+    nav a, a { color:var(--link); }
+    nav a { padding:.35rem .65rem; border-radius:8px; text-decoration:none; }
+    nav a[aria-current] { background:var(--accent-soft); font-weight:700; }
+    h2, h3 { margin:.15rem 0 .65rem; }
+    .muted, #views-status { color:var(--muted); }
+    .panel { min-width:0; border:1px solid var(--border); background:var(--panel); padding:1rem; }
+    .filters { margin:1.25rem 0; }
+    .fields { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%, 8.5rem),1fr)); gap:.65rem; }
+    label { display:grid; gap:.25rem; }
+    input, select, button { font:inherit; border:1px solid var(--border); padding:.4rem .55rem; border-radius:6px; min-width:0; }
+    input, select { background:var(--input); color:var(--text); }
+    button { background:var(--soft); color:var(--text); cursor:pointer; }
+    button:disabled { cursor:default; opacity:.5; }
+    .primary { background:var(--accent); color:var(--accent-text); }
+
+    .panel { margin:1rem 0; }
+    .table-scroll { overflow:auto; max-height:30rem; }
+    table { border-collapse:collapse; width:100%; }
+    th, td { padding:.45rem; border-bottom:1px solid var(--border); text-align:left; overflow-wrap:anywhere; }
+    th { background:var(--soft2); }
+    .record-actions { display:flex; flex-wrap:wrap; gap:.3rem; }
+    textarea { display:block; width:100%; margin:.5rem 0; padding:.55rem; background:var(--input); color:var(--text); border:1px solid var(--border); font:inherit; }
+    .sql-editor {
+      position:relative; margin:.5rem 0; border:1px solid var(--border);
+      background:var(--input); border-radius:4px;
+    }
+    .sql-editor:focus-within { outline:2px solid var(--accent); outline-offset:2px; }
+    .sql-editor :is(pre, textarea) {
+      margin:0; border:0; padding:.7rem; width:100%;
+      font: .9rem/1.6 "JetBrains Mono", "Cascadia Code", "Fira Code", ui-monospace, monospace;
+      white-space:pre; tab-size:4; font-variant-ligatures:none;
+    }
+    .sql-editor pre { position:absolute; inset:0; overflow:hidden; pointer-events:none; }
+    .sql-editor textarea {
+      position:relative; display:block; min-height:7rem; resize:vertical; overflow:auto;
+      background:transparent; color:transparent; caret-color:var(--text); outline:none;
+    }
+    .sql-editor textarea::selection { color:transparent; background:var(--accent-soft); }
+    .sql-editor .keyword { color:var(--accent); }
+    .sql-editor .literal { color:var(--link); }
+    .sql-editor .comment { color:var(--muted); }
+    @media(forced-colors:active) {
+      .sql-editor pre { display:none; }
+      .sql-editor textarea { color:CanvasText; caret-color:CanvasText; }
+      .sql-editor textarea::selection { color:HighlightText; background:Highlight; }
+    }
+    .form-actions { display:flex; gap:.65rem; margin-top:.75rem; }
+    #visit-form { scroll-margin-top:1rem; }
+    {% include "_retro_theme.css" %}
+  </style>
+</head>
+<body>
+  <header>
+    <div><h1 class="page-title">{% include "_title_rabbit.html" %}<span>Visit records</span></h1><p class="muted">Log an observation or correct a recorded visit.</p></div>
+    <nav aria-label="Main tabs"><a href="/">Dashboard</a><a href="/annotations">Annotations</a><a href="/views">Views</a><a href="/visits" aria-current="page">Visit records</a><a href="/settings">Settings</a></nav>
+  </header>
+  <main>
+    <section class="panel" aria-labelledby="visit-form-title">
+      <h2 id="visit-form-title">Log an observed visit</h2>
+      <form id="visit-form">
+        <div class="fields">
+          <label>Rabbit
+            <select name="rabbit" required><option value="aune">Aune</option><option value="dippi">Dippi</option></select>
+          </label>
+          <label>Box
+            <select name="box" required>{% for id, name in cameras.items() %}<option value="{{ id }}">{{ name }}</option>{% endfor %}</select>
+          </label>
+          <label>Started ({{ timezone }}) <input name="start" type="datetime-local" required></label>
+          <label>Duration (seconds) <input name="duration" type="number" min="0" max="86400" step="1" required></label>
+        </div>
+        <div class="form-actions"><button type="submit" class="primary">Save visit</button><button type="button" id="cancel-edit" hidden>Cancel edit</button></div>
+      </form>
+      <p id="save-status" role="status"></p>
+    </section>
+    <section class="panel" aria-labelledby="records-title">
+      <div class="row"><h2 id="records-title">Recorded visits</h2><button id="refresh-records" type="button">Refresh</button></div>
+      <p class="muted">Shows the last 30 days. Editing or deleting a detected visit changes the reports. The camera images and detections are kept.</p>
+      <p id="records-status" role="status"></p>
+      <div class="table-scroll">
+        <table>
+          <thead><tr><th scope="col">Started</th><th scope="col">Rabbit</th><th scope="col">Box</th><th scope="col">Duration</th><th scope="col">Source</th><th scope="col">Actions</th></tr></thead>
+          <tbody id="record-rows"></tbody>
+        </table>
+      </div>
+    </section>
+    <section class="panel">
+      <h2>Query visits with SQL</h2>
+      <p class="muted">Query a read-only copy of the last 30 days of visits. Use the forms above to add, edit, or delete a visit.</p>
+      <p><code>visits({{ columns|join(', ') }})</code></p>
+      <form id="query-form">
+        <label for="visit-sql">SELECT query</label>
+        <div class="sql-editor">
+          <pre id="sql-highlight" aria-hidden="true"></pre>
+          <textarea id="visit-sql" rows="5" maxlength="4000" required spellcheck="false" aria-describedby="sql-keyboard-help" wrap="off" autocomplete="off" autocapitalize="off">SELECT rabbit_id, COUNT(*) AS visits, AVG(duration_seconds) AS average_seconds
+FROM visits
+GROUP BY rabbit_id;</textarea>
+        </div>
+        <p class="muted" id="sql-keyboard-help">Tab indents. Shift+Tab unindents. Press Esc then Tab to leave the editor.</p>
+        <button type="submit" class="primary">Run query</button>
+      </form>
+      <p id="query-status" role="status"></p>
+      <div id="query-results" class="table-scroll"></div>
+    </section>
+  </main>
+  <script>
+    {% include "_visit_records.js" %}
+  </script>
+</body>
+</html>

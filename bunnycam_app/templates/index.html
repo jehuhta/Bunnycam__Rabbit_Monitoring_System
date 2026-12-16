@@ -139,7 +139,8 @@
       <nav aria-label="Main tabs">
       <a href="/" aria-current="page">Dashboard</a>
       <a href="/annotations">Annotations</a>
-        <a href="/settings">Settings</a>
+        <a href="/views">Views</a>
+      <a href="/settings">Settings</a>
     </nav>
     <label class="theme-picker" for="theme-select">Theme
       <select id="theme-select" aria-label="Choose color theme">
@@ -220,7 +221,7 @@
           <label>Rabbit icons
             <select id="rabbit-icon-style"><option value="pixel">Pixel</option><option value="classic">Classic</option></select>
           </label>
-          <label><input id="sightings-demo" type="checkbox"> Show demo visits</label>
+          <label><input id="sightings-invert-x" type="checkbox"> Invert X-axis</label>
         </div>
       </div>
       <div class="sighting-legend" aria-label="Chart legend">
@@ -254,6 +255,10 @@
       <p class="meta">Each point represents one visit. Duration is the observed span from the first to last detected frame; a visit seen in one frame has a zero-second observed span. Visits are tracked per camera. Weak or missed detections can stay within a visit while confidence decays across analyzed frames.</p>
     </section>
 
+    <section class="panel" aria-labelledby="visit-records-title">
+      <h2 id="visit-records-title">Visit records</h2>
+      <div class="row"><a class="button-link" href="/visits#visit-form">Log an observed visit</a><a href="/visits">Manage visits and run SQL queries</a></div>
+    </section>
   </main>
 
   <footer>Camera previews check for uploads every 5 seconds; the current ESP32 firmware sends a still about every 30 seconds, so this is an automatically refreshed snapshot view, not continuous video.</footer>
@@ -296,20 +301,14 @@
     });
     let sightingVisits = [];
     let sightingsLoadFailed = false;
-    const demoToggle = document.querySelector('#sightings-demo');
-    const demoVisits = [
-      ['dippi', 5, 24, 2],
-      ['aune', 18, 72, 3],
-      ['dippi', 42, 110, 4],
-      ['aune', 96, 45, 2],
-      ['dippi', 230, 175, 6],
-      ['aune', 820, 130, 5],
-    ].map(([rabbit_id, minutes_ago, duration_seconds, frames]) => ({
-      rabbit_id, age_seconds:minutes_ago*60, duration_seconds, frames,
-      time_label: `Demo · ${minutes_ago} min ago`,
-    }));
-    const activeVisits = () => demoToggle.checked ? demoVisits : sightingVisits;
-    demoToggle.addEventListener('change', drawSightingsChart);
+    const invertSightingsX = document.querySelector('#sightings-invert-x');
+    try {
+      invertSightingsX.checked = localStorage.getItem('bunnycam-sightings-invert-x') === 'true';
+    } catch {}
+    invertSightingsX.addEventListener('change', () => {
+      try { localStorage.setItem('bunnycam-sightings-invert-x', String(invertSightingsX.checked)); } catch {}
+      drawSightingsChart();
+    });
     const xLimitSelect=document.querySelector('#sightings-x-limit');
     let xAxisLimitHours=24;
     try{
@@ -372,7 +371,7 @@
       plottedVisits = [];
       const plot={left:66,right:width-30,top:18,bottom:height-50};
       const plotWidth=plot.right-plot.left,plotHeight=plot.bottom-plot.top;
-      const visits = activeVisits();
+      const visits = sightingVisits;
       const visibleVisits = visits.filter(visit=>visit.age_seconds<=xAxisLimitHours*3600);
       const maxDuration = visibleVisits.reduce((longest, visit) => Math.max(longest, visit.duration_seconds), 0);
       const maxMinutes=Math.max(5,Math.ceil(maxDuration/60/5)*5);
@@ -386,7 +385,7 @@
       }
       sightingCtx.textAlign='center';sightingCtx.textBaseline='top';
       for(let tick=0;tick<=4;tick++){
-        const hour=xAxisLimitHours*tick/4;
+        const hour=xAxisLimitHours*(invertSightingsX.checked ? 4-tick : tick)/4;
         const x=plot.left+plotWidth*tick/4;
         sightingCtx.strokeStyle=grid;sightingCtx.beginPath();sightingCtx.moveTo(x,plot.top);sightingCtx.lineTo(x,plot.bottom);sightingCtx.stroke();
         sightingCtx.fillStyle=muted;sightingCtx.fillText(hour===0?'Now':`${hour} hrs ago`,x,plot.bottom+10);
@@ -395,7 +394,8 @@
         visibleVisits.forEach(visit=>{
           const border = rabbitBorders[visit.rabbit_id];
           if (!border) return;
-          const x=plot.left+plotWidth*visit.age_seconds/(xAxisLimitHours*3600);
+          const elapsed=visit.age_seconds/(xAxisLimitHours*3600);
+          const x=plot.left+plotWidth*(invertSightingsX.checked ? 1-elapsed : elapsed);
           const y=plot.bottom-plotHeight*Math.min(visit.duration_seconds/60,maxMinutes)/maxMinutes;
           plottedVisits.push({visit, x, y});
           if (iconStyle.value === 'classic') {
@@ -417,16 +417,14 @@
         });
       }
       const visibleCount = visibleVisits.length;
-      if (demoToggle.checked) {
-        chartNote.textContent = `Demo visits · ${visibleCount} shown. These points are sample data.`;
-      } else if (sightingsLoadFailed) {
+      if (sightingsLoadFailed) {
         chartNote.textContent = 'Could not refresh recorded visits. Retrying shortly.';
       } else if (!visits.length) {
-        chartNote.textContent = 'No detector sightings recorded yet.';
+        chartNote.textContent = 'No visits recorded yet.';
       } else if (!visibleCount) {
         chartNote.textContent = `No visits in the last ${xAxisLimitHours} hours.`;
       } else {
-        chartNote.textContent = `${visibleCount} of ${visits.length} visits shown. Select a point to label its first detected frame.`;
+        chartNote.textContent = `${visibleCount} of ${visits.length} visits shown. Select a camera visit to label its first detected frame.`;
       }
     }
 
@@ -458,7 +456,7 @@
       const visit = visitAtPointer(event);
       sightingCanvas.style.cursor = visit?.start_capture_id ? 'pointer' : '';
       sightingCanvas.title = visit
-        ? `${visit.rabbit_id === 'aune' ? 'Aune' : 'Dippi'} · ${visit.time_label} · ${formatVisitAge(visit.age_seconds)} · ${formatVisitDuration(visit.duration_seconds)} · ${visit.frames} detected frame${visit.frames === 1 ? '' : 's'}`
+        ? `${visit.rabbit_id === 'aune' ? 'Aune' : 'Dippi'} · ${visit.time_label} · ${formatVisitAge(visit.age_seconds)} · ${formatVisitDuration(visit.duration_seconds)} · ${visit.source === 'manual' ? 'Manual visit' : visit.frames + (visit.frames === 1 ? ' detected frame' : ' detected frames')}`
         : 'Rabbit visits over time';
     });
     sightingCanvas.addEventListener('click', event => {
