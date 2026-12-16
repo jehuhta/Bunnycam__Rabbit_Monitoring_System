@@ -68,7 +68,7 @@
 <body>
   <header>
     <div><h1 class="page-title">{% include "_title_rabbit.html" %}<span>Visit records</span></h1><p class="muted">Log an observation or correct a recorded visit.</p></div>
-    <nav aria-label="Main tabs"><a href="/">Dashboard</a><a href="/annotations">Annotations</a><a href="/views">Views</a><a href="/visits" aria-current="page">Visit records</a><a href="/settings">Settings</a></nav>
+    {% with active_tab="/visits" %}{% include "_main_tabs.html" %}{% endwith %}
   </header>
   <main>
     <section class="panel" aria-labelledby="visit-form-title">
@@ -81,10 +81,10 @@
           <label>Box
             <select name="box" required>{% for id, name in cameras.items() %}<option value="{{ id }}">{{ name }}</option>{% endfor %}</select>
           </label>
-          <label>Started ({{ timezone }}) <input name="start" type="datetime-local" required></label>
+          <label>Started <input name="start" type="datetime-local" required></label>
           <label>Duration (seconds) <input name="duration" type="number" min="0" max="86400" step="1" required></label>
         </div>
-        <div class="form-actions"><button type="submit" class="primary">Save visit</button><button type="button" id="cancel-edit" hidden>Cancel edit</button></div>
+        <div class="form-actions"><button type="submit" class="primary">Add record</button><button type="button" id="cancel-edit" hidden>Cancel edit</button></div>
       </form>
       <p id="save-status" role="status"></p>
     </section>
@@ -101,18 +101,18 @@
     </section>
     <section class="panel">
       <h2>Query visits with SQL</h2>
-      <p class="muted">Query a read-only copy of the last 30 days of visits. Use the forms above to add, edit, or delete a visit.</p>
+      <p class="muted">Query all retained visits. The preview shows up to 300 rows. Export CSV to download the full query result.</p>
       <p><code>visits({{ columns|join(', ') }})</code></p>
-      <form id="query-form">
-        <label for="visit-sql">SELECT query</label>
+      <form id="query-form" method="post" action="/api/visits/query.csv">
         <div class="sql-editor">
           <pre id="sql-highlight" aria-hidden="true"></pre>
-          <textarea id="visit-sql" rows="5" maxlength="4000" required spellcheck="false" aria-describedby="sql-keyboard-help" wrap="off" autocomplete="off" autocapitalize="off">SELECT rabbit_id, COUNT(*) AS visits, AVG(duration_seconds) AS average_seconds
-FROM visits
-GROUP BY rabbit_id;</textarea>
+          <textarea id="visit-sql" name="sql" aria-label="SQL query" rows="5" maxlength="4000" required spellcheck="false" aria-describedby="sql-keyboard-help" wrap="off" autocomplete="off" autocapitalize="off">SELECT * FROM visits;</textarea>
         </div>
         <p class="muted" id="sql-keyboard-help">Tab indents. Shift+Tab unindents. Press Esc then Tab to leave the editor.</p>
-        <button type="submit" class="primary">Run query</button>
+        <div class="form-actions">
+          <button type="submit" class="primary">Run query</button>
+          <button type="submit" id="export-query">Export CSV</button>
+        </div>
       </form>
       <p id="query-status" role="status"></p>
       <div id="query-results" class="table-scroll"></div>

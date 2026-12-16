@@ -1,6 +1,7 @@
     const cameraNames = new Map(Object.entries({{ cameras|tojson }}));
     const rabbitNames = new Map([['aune', 'Aune'], ['dippi', 'Dippi']]);
     const form = document.querySelector('#visit-form');
+    const saveButton = form.querySelector('button[type=submit]');
     const formTitle = document.querySelector('#visit-form-title');
     const saveStatus = document.querySelector('#save-status');
     const cancelEdit = document.querySelector('#cancel-edit');
@@ -35,12 +36,14 @@
       editing = null;
       form.reset();
       formTitle.textContent = 'Log an observed visit';
+      saveButton.textContent = 'Add record';
       cancelEdit.hidden = true;
     }
 
     function edit(visit) {
       editing = visit;
       formTitle.textContent = 'Edit visit';
+      saveButton.textContent = 'Save changes';
       form.elements.rabbit.value = visit.rabbit_id;
       form.elements.box.value = visit.device_id;
       form.elements.start.value = visit.start_at.slice(0, 16);
@@ -191,6 +194,7 @@
     highlightSql();
 
     queryForm.addEventListener('submit', async event => {
+      if (event.submitter?.id === 'export-query') return;
       event.preventDefault();
       event.submitter.disabled = true;
       queryResults.replaceChildren();
@@ -211,7 +215,7 @@
           for (const value of record) row.insertCell().textContent = cellText(value);
         }
         queryResults.append(table);
-        queryStatus.textContent = data.truncated ? 'Showing the first 200 rows.' : `${data.rows.length} rows`;
+        queryStatus.textContent = data.truncated ? 'Showing the first 300 rows. Export CSV for the full result.' : `${data.rows.length} rows`;
       } catch (error) {
         queryStatus.textContent = error.message;
       } finally {

@@ -22,6 +22,8 @@
     .panel { background:var(--panel); border:1px solid var(--border); border-radius:14px; padding:1rem; margin:1rem 0; }
     .subnav { margin:1.1rem 0; } .subnav a { font-size:.92rem; }
     .camera-filter { margin:1rem 0 1.25rem; padding:.9rem; border:1px solid var(--border); border-radius:12px; background:var(--soft); }
+    .camera-filter > summary { cursor:pointer; color:var(--link); font-size:1.15rem; font-weight:750; }
+    .camera-filter[open] > summary { margin-bottom:.65rem; }
     .filter-groups { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%, 16rem),1fr)); gap:1rem; }
     .filter-group { min-width:0; border:0; margin:0; padding:0; }
     @media (min-width:1100px) {
@@ -113,7 +115,7 @@
   <header>
     <div><h1 class="page-title">{% include "_title_rabbit.html" %}<span>Annotations</span></h1><p class="muted">Frame labeling and dataset export</p></div>
     <div class="topline">
-      <nav aria-label="Main tabs"><a href="/">Dashboard</a><a href="/annotations" aria-current="page">Annotations</a><a href="/views">Views</a><a href="/settings">Settings</a></nav>
+      {% with active_tab="/annotations" %}{% include "_main_tabs.html" %}{% endwith %}
       <label>Theme <select id="theme-select"><option value="light">Light</option><option value="dark">Dark</option><option value="mauve">Catppuccin Mauve</option><option value="retro">Retro Pixel</option></select></label>
     </div>
   </header>
@@ -126,61 +128,64 @@
           <a class="button-link" href="/datasets/train">Train a model</a>
         </div>
       </div>
-      <form id="annotation-filters" class="camera-filter" method="get" action="/annotations">
-        <input type="hidden" name="state" value="{{ state }}">
-        <div class="filter-groups">
-          <fieldset class="filter-group">
-            <legend>Date and time range</legend>
-            <p class="muted range-description">One continuous window</p>
-            <div class="time-presets">
-              <button type="button" class="secondary" data-date-range="today">Today</button>
-              <button type="button" class="secondary" data-date-range="last24">Last 24 hours</button>
-              <button type="button" class="secondary" data-date-range="clear">Any date</button>
-            </div>
-            <div class="filter-fields">
-              <label>From <input type="datetime-local" name="from_time" value="{{ time_filters.get('from_time', '') }}"></label>
-              <label>Through <input type="datetime-local" name="to_time" value="{{ time_filters.get('to_time', '') }}"></label>
-            </div>
-            <div class="daily-timeline" id="date-timeline" aria-hidden="true" title="Drag to select dates or move the selected window"><span></span></div>
-            <div class="timeline-ticks" id="date-ticks" aria-hidden="true"></div>
-          </fieldset>
-          <fieldset class="filter-group">
-            <legend>Daily hours</legend>
-            <p class="muted range-description">Repeats each day in the date range</p>
-            <div class="time-presets">
-              <button type="button" class="secondary" data-daily-range="all">All day</button>
-              <button type="button" class="secondary" data-daily-range="day">Daytime</button>
-              <button type="button" class="secondary" data-daily-range="night">Overnight</button>
-            </div>
-            <div class="filter-fields">
-              <label>From <input type="time" name="daily_from" value="{{ time_filters.get('daily_from', '') }}"></label>
-              <label>Through <input type="time" name="daily_through" value="{{ time_filters.get('daily_through', '') }}"></label>
-            </div>
-            <div id="daily-hours-timeline" class="daily-timeline" aria-hidden="true" title="Drag the highlighted range to move it. Drag outside it to select new hours."><span></span><span></span></div>
-            <div class="timeline-ticks" aria-hidden="true"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div>
-          </fieldset>
-          {% for rabbit in ('dippi', 'aune') %}
-          <fieldset class="filter-group confidence-filter-group{% if loop.first %} confidence-group-start{% endif %}">
-            <legend>{{ rabbit|capitalize }} confidence (%)</legend>
-            <div class="filter-fields">
-              <label>Minimum <input type="text" name="{{ rabbit }}_min" inputmode="numeric" pattern="[0-9]{1,2}|100" maxlength="3" title="Enter a whole number from 0 to 100"
-                value="{{ time_filters.get(rabbit ~ '_min', '') }}"></label>
-              <label>Maximum <input type="text" name="{{ rabbit }}_max" inputmode="numeric" pattern="[0-9]{1,2}|100" maxlength="3" title="Enter a whole number from 0 to 100"
-                value="{{ time_filters.get(rabbit ~ '_max', '') }}"></label>
-            </div>
-            <div class="daily-timeline" aria-hidden="true" data-confidence-timeline="{{ rabbit }}" title="Drag to select confidence scores or move the selection"><span></span></div>
-            <div class="timeline-ticks" aria-hidden="true"><span>0%</span><span>100%</span></div>
-          </fieldset>
-          {% endfor %}
-        </div>
-        <div class="filter-footer">
-          <span class="muted">{{ settings.timezone }} · Confidence filters match recorded scores</span>
-          <div class="filter-buttons">
-            <a class="button-link secondary" href="/annotations?state={{ state }}">Reset filters</a>
-            <button type="submit">Apply filters</button>
+      <details id="annotation-filter-panel" class="camera-filter" open>
+        <summary>Frame filters</summary>
+        <form id="annotation-filters" method="get" action="/annotations">
+          <input type="hidden" name="state" value="{{ state }}">
+          <div class="filter-groups">
+            <fieldset class="filter-group">
+              <legend>Date and time range</legend>
+              <p class="muted range-description">One continuous window</p>
+              <div class="time-presets">
+                <button type="button" class="secondary" data-date-range="today">Today</button>
+                <button type="button" class="secondary" data-date-range="last24">Last 24 hours</button>
+                <button type="button" class="secondary" data-date-range="clear">Any date</button>
+              </div>
+              <div class="filter-fields">
+                <label>From <input type="datetime-local" name="from_time" value="{{ time_filters.get('from_time', '') }}"></label>
+                <label>Through <input type="datetime-local" name="to_time" value="{{ time_filters.get('to_time', '') }}"></label>
+              </div>
+              <div class="daily-timeline" id="date-timeline" aria-hidden="true" title="Drag to select dates or move the selected window"><span></span></div>
+              <div class="timeline-ticks" id="date-ticks" aria-hidden="true"></div>
+            </fieldset>
+            <fieldset class="filter-group">
+              <legend>Daily hours</legend>
+              <p class="muted range-description">Repeats each day in the date range</p>
+              <div class="time-presets">
+                <button type="button" class="secondary" data-daily-range="all">All day</button>
+                <button type="button" class="secondary" data-daily-range="day">Daytime</button>
+                <button type="button" class="secondary" data-daily-range="night">Overnight</button>
+              </div>
+              <div class="filter-fields">
+                <label>From <input type="time" name="daily_from" value="{{ time_filters.get('daily_from', '') }}"></label>
+                <label>Through <input type="time" name="daily_through" value="{{ time_filters.get('daily_through', '') }}"></label>
+              </div>
+              <div id="daily-hours-timeline" class="daily-timeline" aria-hidden="true" title="Drag the highlighted range to move it. Drag outside it to select new hours."><span></span><span></span></div>
+              <div class="timeline-ticks" aria-hidden="true"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div>
+            </fieldset>
+            {% for rabbit in ('dippi', 'aune') %}
+            <fieldset class="filter-group confidence-filter-group{% if loop.first %} confidence-group-start{% endif %}">
+              <legend>{{ rabbit|capitalize }} confidence (%)</legend>
+              <div class="filter-fields">
+                <label>Minimum <input type="text" name="{{ rabbit }}_min" inputmode="numeric" pattern="[0-9]{1,2}|100" maxlength="3" title="Enter a whole number from 0 to 100"
+                  value="{{ time_filters.get(rabbit ~ '_min', '') }}"></label>
+                <label>Maximum <input type="text" name="{{ rabbit }}_max" inputmode="numeric" pattern="[0-9]{1,2}|100" maxlength="3" title="Enter a whole number from 0 to 100"
+                  value="{{ time_filters.get(rabbit ~ '_max', '') }}"></label>
+              </div>
+              <div class="daily-timeline" aria-hidden="true" data-confidence-timeline="{{ rabbit }}" title="Drag to select confidence scores or move the selection"><span></span></div>
+              <div class="timeline-ticks" aria-hidden="true"><span>0%</span><span>100%</span></div>
+            </fieldset>
+            {% endfor %}
           </div>
-        </div>
-      </form>
+          <div class="filter-footer">
+            <span class="muted">{{ settings.timezone }} · Confidence filters match recorded scores</span>
+            <div class="filter-buttons">
+              <a class="button-link secondary" href="/annotations?state={{ state }}">Reset filters</a>
+              <button type="submit">Apply filters</button>
+            </div>
+          </div>
+        </form>
+      </details>
       <section aria-label="Dataset balance">
         <h3>Dataset balance {% if device %}· {{ settings.camera_labels.get(device, device) }}{% else %}· both boxes{% endif %}</h3>
         <div class="dataset-stats">
@@ -285,6 +290,13 @@
   </main>
   <footer>YOLO exports are separate for each camera. This page refreshes periodically while new frames are collected.</footer>
   <script>
+    const filterPanel = document.querySelector('#annotation-filter-panel');
+    try {
+      filterPanel.open = localStorage.getItem('bunnycam-annotation-filters-open') !== 'false';
+    } catch {}
+    filterPanel.addEventListener('toggle', () => {
+      try { localStorage.setItem('bunnycam-annotation-filters-open', String(filterPanel.open)); } catch {}
+    });
     const filterForm = document.querySelector('#annotation-filters');
     const rangeFields = filterForm.elements;
     rangeFields.namedItem('device').addEventListener('change', () => filterForm.requestSubmit());

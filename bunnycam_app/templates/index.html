@@ -136,12 +136,7 @@
   <header>
     <div><h1 class="page-title">{% include "_title_rabbit.html" %}Bunny<span>cam</span></h1><p>Rabbit monitoring · dataset review · auto-updating camera previews</p></div>
     <div class="row">
-      <nav aria-label="Main tabs">
-      <a href="/" aria-current="page">Dashboard</a>
-      <a href="/annotations">Annotations</a>
-        <a href="/views">Views</a>
-      <a href="/settings">Settings</a>
-    </nav>
+      {% with active_tab="/" %}{% include "_main_tabs.html" %}{% endwith %}
     <label class="theme-picker" for="theme-select">Theme
       <select id="theme-select" aria-label="Choose color theme">
         <option value="light">Light</option><option value="dark">Dark</option><option value="mauve">Catppuccin Mauve</option><option value="retro">Retro Pixel</option>
@@ -210,7 +205,7 @@
       <div class="row">
         <div>
           <h2 id="sightings-chart-title">Rabbit visits over time</h2>
-          <p class="meta" style="margin:0">Elapsed time before now · visit start shown in {{ settings.timezone }}</p>
+          <p class="meta" style="margin:0">Elapsed time before now</p>
         </div>
         <div class="row">
           <label for="sightings-x-limit">Look back

@@ -166,7 +166,7 @@
   <header>
     <div><h1 class="page-title">{% include "_title_rabbit.html" %}<span>Views</span></h1><p class="muted">Build a dashboard from your rabbits’ recorded visits.</p></div>
     <div class="row">
-      <nav aria-label="Main tabs"><a href="/">Dashboard</a><a href="/annotations">Annotations</a><a href="/views" aria-current="page">Views</a><a href="/visits">Visit records</a><a href="/settings">Settings</a></nav>
+      {% with active_tab="/views" %}{% include "_main_tabs.html" %}{% endwith %}
       <label>Theme
         <select id="theme-select">
           <option value="light">Light</option>

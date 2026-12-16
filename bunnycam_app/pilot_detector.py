@@ -14,18 +14,24 @@ import torch
 from ultralytics import YOLO
 
 from onnx_detector import OnnxDetector
-from detector_models import approved_checkpoint, model_assignments
+from detector_models import (
+    DEFAULT_SIGHTING_CONFIDENCE_PERCENT, MIN_SIGHTING_CONFIDENCE_PERCENT,
+    approved_checkpoint, model_assignments,
+)
 
 DATA = Path(os.environ["BUNNYCAM_DATA_DIR"])
 HEARTBEAT = Path(os.environ.get("XDG_RUNTIME_DIR") or DATA) / "bunnycam-pilot-detector.json"
-SIGHTING_CONFIDENCE = 0.35
-DIAGNOSTIC_CONFIDENCE = 0.05
+DIAGNOSTIC_CONFIDENCE = MIN_SIGHTING_CONFIDENCE_PERCENT / 100
 
 
 def latest_frames():
     cutoff = (datetime.now(timezone.utc) - timedelta(seconds=90)).isoformat()
     with closing(sqlite3.connect(DATA / "bunnycam.sqlite3", timeout=5)) as db:
         default, assignments = model_assignments(db)
+        row = db.execute(
+            "SELECT setting_value FROM app_settings WHERE setting_key = 'sighting_confidence_percent'"
+        ).fetchone()
+        threshold_percent = json.loads(row[0]) if row else DEFAULT_SIGHTING_CONFIDENCE_PERCENT
         rows = db.execute(
             """SELECT device_id, id, filename FROM captures WHERE received_at >= ?
                AND review_state != 'discard' ORDER BY received_at DESC, id DESC""",
@@ -36,7 +42,7 @@ def latest_frames():
             checkpoint = approved_checkpoint(assignments.get(device, default), DATA / "models")
             if checkpoint is not None:
                 newest.setdefault(device, (capture_id, filename, checkpoint))
-        return newest
+        return newest, threshold_percent / 100
 
 
 @lru_cache(maxsize=2)
@@ -56,7 +62,7 @@ def main():
     processed = {}
     failures = {}
     while True:
-        frames = latest_frames()
+        frames, sighting_threshold = latest_frames()
         for device in tuple(processed):
             frame = frames.get(device)
             if frame is None or processed[device]["model"] != frame[2].name:
@@ -90,11 +96,11 @@ def main():
                     scores[rabbit] = max(scores.get(rabbit, 0), candidate["confidence"])
                 detections = [
                     candidate for candidate in candidates
-                    if candidate["confidence"] >= SIGHTING_CONFIDENCE
+                    if candidate["confidence"] >= sighting_threshold
                 ]
                 diagnostics = {
                     "scores": scores, "score_floor": DIAGNOSTIC_CONFIDENCE,
-                    "sighting_threshold": SIGHTING_CONFIDENCE,
+                    "sighting_threshold": sighting_threshold,
                 }
                 request = Request(
                     f"http://127.0.0.1:8081/api/captures/{capture_id}/detections",

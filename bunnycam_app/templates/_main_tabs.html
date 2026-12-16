@@ -1,0 +1,8 @@
+<nav aria-label="Main tabs">
+  {% for path, label in [
+    ('/', 'Dashboard'), ('/annotations', 'Annotations'), ('/views', 'Views'),
+    ('/visits', 'Visit records'), ('/settings', 'Settings')
+  ] %}
+  <a href="{{ path }}"{% if active_tab == path %} aria-current="{{ tab_current|default('page') }}"{% endif %}>{{ label }}</a>
+  {% endfor %}
+</nav>

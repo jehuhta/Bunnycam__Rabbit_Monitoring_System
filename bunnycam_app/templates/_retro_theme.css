@@ -113,3 +113,19 @@
     [data-theme="retro"] .title-rabbit::before,
     [data-theme="retro"] .title-rabbit::after,
     [data-theme="retro"] .title-rabbit > i { border-radius:0; transform:none; }
+
+    :root nav[aria-label="Main tabs"] a:is(:hover, :focus-visible) {
+      background:var(--accent);
+      color:var(--accent-text);
+    }
+
+    @media (hover:hover) {
+      :root button:not(:disabled):hover,
+      :root a.button-link:not([aria-disabled="true"]):hover {
+        filter:brightness(1.13);
+      }
+      :root[data-theme="light"] button:not(:disabled):hover,
+      :root[data-theme="light"] a.button-link:not([aria-disabled="true"]):hover {
+        filter:brightness(.91);
+      }
+    }

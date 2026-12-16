@@ -4,6 +4,7 @@ import ast
 MAX_ONNX_BYTES = 64 * 1024 * 1024
 LABELS = ("aune", "dippi")
 INPUT_SIZE = 640
+END_TO_END_SHAPE = (1, 300, 6)
 OUTPUT_SHAPE = (1, 6, 8400)
 
 
@@ -41,9 +42,11 @@ def validate_onnx(path):
     inputs, outputs = model.graph.input, model.graph.output
     if len(inputs) != 1 or shape(inputs[0]) != (1, 3, INPUT_SIZE, INPUT_SIZE):
         raise ValueError("Expected a fixed 640 × 640 Bunnycam export.")
-    if len(outputs) != 1 or shape(outputs[0]) != OUTPUT_SHAPE:
-        raise ValueError("Expected raw YOLO11 boxes and two class scores.")
     metadata = {item.key: item.value for item in model.metadata_props}
+    end_to_end = metadata.get("end2end", "").lower() == "true"
+    expected = END_TO_END_SHAPE if end_to_end else OUTPUT_SHAPE
+    if len(outputs) != 1 or shape(outputs[0]) != expected:
+        raise ValueError("Unsupported detection output layout.")
     names = metadata.get("names", "")
     labels = ast.literal_eval(names) if len(names) <= 128 and names else {}
     if not isinstance(labels, dict) or set(labels) != {0, 1} or tuple(

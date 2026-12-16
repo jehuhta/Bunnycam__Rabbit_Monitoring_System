@@ -3,7 +3,7 @@ import cv2
 import numpy as np
 from PIL import Image
 
-from onnx_model import INPUT_SIZE, LABELS, MAX_ONNX_BYTES, OUTPUT_SHAPE
+from onnx_model import END_TO_END_SHAPE, INPUT_SIZE, LABELS, MAX_ONNX_BYTES, OUTPUT_SHAPE
 
 
 class OnnxDetector:
@@ -34,11 +34,17 @@ class OnnxDetector:
         )
         tensor = np.ascontiguousarray(canvas.transpose(2, 0, 1)[None], dtype=np.float32) / 255
         output, = self.session.run(None, {self.input_name: tensor})
-        if output.shape != OUTPUT_SHAPE:
+        end_to_end = output.shape == END_TO_END_SHAPE
+        if end_to_end:
+            rows = output[0]
+            labels = rows[:, 5]
+            scores = rows[:, 4]
+        elif output.shape == OUTPUT_SHAPE:
+            rows = output[0].T
+            labels = rows[:, 4:].argmax(axis=1)
+            scores = rows[:, 4:].max(axis=1)
+        else:
             raise ValueError("Unexpected ONNX detection output shape.")
-        rows = output[0].T
-        labels = rows[:, 4:].argmax(axis=1)
-        scores = rows[:, 4:].max(axis=1)
         candidates = []
         for label, rabbit in enumerate(LABELS):
             mask = (labels == label) & (scores >= confidence) & (scores <= 1)
@@ -47,8 +53,12 @@ class OnnxDetector:
             box_scores = scores[mask]
             if not len(boxes):
                 continue
-            boxes[:, :2] -= boxes[:, 2:] / 2
-            kept = cv2.dnn.NMSBoxes(boxes.tolist(), box_scores.tolist(), confidence, 0.7)
+            if end_to_end:
+                boxes[:, 2:] -= boxes[:, :2]
+                kept = range(len(boxes))
+            else:
+                boxes[:, :2] -= boxes[:, 2:] / 2
+                kept = cv2.dnn.NMSBoxes(boxes.tolist(), box_scores.tolist(), confidence, 0.7)
             for index in np.asarray(kept, dtype=int).ravel():
                 x, y, w, h = boxes[index]
                 bounds = np.clip(

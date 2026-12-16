@@ -7,6 +7,9 @@ MODELS = {
     "yolo11n.pt": "YOLO11 Nano",
     "yolo11s.pt": "YOLO11 Small",
     "yolo11m.pt": "YOLO11 Medium",
+    "yolo26n.pt": "YOLO26 Nano",
+    "yolo26s.pt": "YOLO26 Small",
+    "yolo26m.pt": "YOLO26 Medium",
 }
 
 

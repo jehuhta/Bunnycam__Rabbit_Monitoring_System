@@ -17,18 +17,21 @@ from datetime import datetime, time, timedelta, timezone
 from pathlib import Path
 from typing import Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError, available_timezones
-from urllib.parse import urlencode
+from urllib.parse import parse_qs, urlencode
 
 from fastapi import Body, FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 from PIL import Image, UnidentifiedImageError
 from pydantic import BaseModel, ConfigDict, Field
-from visit_query import COLUMNS as VISIT_QUERY_COLUMNS, query_visits
+from visit_query import COLUMNS as VISIT_QUERY_COLUMNS, export_visits_csv, query_visits
 from starlette.background import BackgroundTask
 
 from onnx_model import MAX_ONNX_BYTES, validate_onnx
-from detector_models import MODEL_NAME_PATTERN, approved_checkpoint, model_assignments
+from detector_models import (
+    DEFAULT_SIGHTING_CONFIDENCE_PERCENT, MIN_SIGHTING_CONFIDENCE_PERCENT,
+    approved_checkpoint, model_assignments, valid_model_filename,
+)
 from training_kit.config import DEVICES, MODELS, NUMBERS, OPTIMIZERS, training_config
 
 
@@ -58,6 +61,7 @@ DEFAULT_RABBIT_ALERTS = {
     },
 }
 DEFAULT_SETTINGS = {
+    "sighting_confidence_percent": DEFAULT_SIGHTING_CONFIDENCE_PERCENT,
     "camera_stale_minutes": 3,
     "timezone": "Europe/Helsinki",
     "low_storage_percent": 15,
@@ -156,14 +160,10 @@ def delete_capture_files(db: sqlite3.Connection, captures: list[sqlite3.Row]) ->
 
 
 def model_files() -> list[Path]:
-    def version_key(path: Path) -> tuple[int, int, str]:
-        match = MODEL_NAME_PATTERN.fullmatch(path.name)
-        assert match is not None
-        return int(match.group(1)), int(match.group(2)), match.group(3).casefold()
-
     return sorted(
-        (path for path in MODEL_DIR.iterdir() if path.is_file() and MODEL_NAME_PATTERN.fullmatch(path.name)),
-        key=version_key,
+        (path for path in MODEL_DIR.iterdir() if valid_model_filename(path.name)
+         and path.is_file() and not path.is_symlink()),
+        key=lambda path: (path.name.casefold(), path.name),
     )
 
 
@@ -1133,10 +1133,10 @@ def get_models():
 
 @app.put("/api/models/upload")
 async def upload_model(request: Request, filename: str = Query()):
-    if not MODEL_NAME_PATTERN.fullmatch(filename):
+    if not valid_model_filename(filename):
         raise HTTPException(
             status_code=400,
-            detail="Model files must be named like Model 0.03-Bunnycam.onnx or Model 0.03-Bunnycam.pt",
+            detail="Choose a file with a valid filename ending in .onnx or .pt.",
         )
     target = MODEL_DIR / filename
     if target.exists():
@@ -1165,7 +1165,7 @@ async def upload_model(request: Request, filename: str = Query()):
             except ImportError as exc:
                 raise HTTPException(503, "ONNX validation is unavailable on this server.") from exc
             except Exception as exc:
-                raise HTTPException(422, "Use a fixed 640-pixel Bunnycam YOLO11 ONNX export with embedded weights.") from exc
+                raise HTTPException(422, "Use a fixed 640-pixel Bunnycam detection ONNX export with embedded weights.") from exc
         try:
             os.link(temporary_path, target)
         except FileExistsError as exc:
@@ -1186,7 +1186,7 @@ async def select_active_model(request: Request):
         raise HTTPException(status_code=400, detail="Expected a model selection object")
     filename = payload.get("filename") or None
     if filename is not None:
-        if not isinstance(filename, str) or not MODEL_NAME_PATTERN.fullmatch(filename):
+        if not valid_model_filename(filename):
             raise HTTPException(422, "Invalid model filename")
         if not (MODEL_DIR / filename).is_file():
             raise HTTPException(404, "Model file not found")
@@ -1237,6 +1237,7 @@ async def save_settings(request: Request):
     updated = {}
     bounds = {
         "camera_stale_minutes": (1, 1440),
+        "sighting_confidence_percent": (MIN_SIGHTING_CONFIDENCE_PERCENT, 100),
         "low_storage_percent": (1, 50),
     }
     for key, (low, high) in bounds.items():
@@ -1426,13 +1427,20 @@ def views(request: Request):
 
 @app.get("/api/sighting-visits")
 def sighting_visits():
-    """Estimate visits from camera detections and apply user records."""
+    visits = sorted(iter_sighting_visits(days=30), key=lambda visit: visit["age_seconds"], reverse=True)
+    return {"visits": visits, "days": 30, "decay_seconds": 90}
+
+
+def iter_sighting_visits(days: int | None = None):
+    """Estimate visits in order from camera detections and apply user records."""
     decay_seconds = 90
     exit_level = math.exp(-1)
     zone = ZoneInfo(get_settings()["timezone"])
     now = datetime.now(timezone.utc)
-    cutoff = (now - timedelta(days=30)).isoformat(timespec="seconds")
+    start_limit = now - timedelta(days=days) if days is not None else None
+    cutoff = start_limit.isoformat(timespec="seconds") if start_limit else ""
     with closing(connect_db()) as db:
+        db.execute("BEGIN")
         rows = db.execute(
             """SELECT c.id AS capture_id, c.device_id, c.received_at, r.rabbit_id, rs.confidence,
                       json_extract(m.overlay, '$.scores.' || r.rabbit_id) AS score,
@@ -1446,13 +1454,13 @@ def sighting_visits():
             (cutoff,),
         )
 
-        visits = []
+        applied_records = set()
         active = {}
 
         def finish(key):
             visit = active.pop(key)
             local_start = visit["start"].astimezone(zone)
-            visits.append({
+            original = {
                 "visit_id": f"detected:{visit['start_capture_id']}:{key[1]}",
                 "source": "detected",
                 "rabbit_id": key[1],
@@ -1463,7 +1471,31 @@ def sighting_visits():
                 "age_seconds": max(0, int((now - visit["start"]).total_seconds())),
                 "duration_seconds": int((visit["end"] - visit["start"]).total_seconds()),
                 "frames": visit["frames"],
-            })
+            }
+            record = db.execute("SELECT * FROM visit_records WHERE visit_id = ?", (original["visit_id"],)).fetchone()
+            if record is None:
+                return original
+            applied_records.add(record["visit_id"])
+            return record_visit(record, original)
+
+        def record_visit(record, original=None):
+            started = datetime.fromisoformat(record["start_at"])
+            if record["hidden"] or (start_limit is not None and started < start_limit):
+                return None
+            original = original or {}
+            local_start = started.astimezone(zone)
+            return {
+                "visit_id": record["visit_id"],
+                "source": "manual" if record["visit_id"].startswith("manual:") else "corrected",
+                "rabbit_id": record["rabbit_id"],
+                "device_id": record["device_id"],
+                "start_at": local_start.isoformat(),
+                "time_label": local_start.strftime("%Y-%m-%d %H:%M"),
+                "age_seconds": max(0, int((now - started).total_seconds())),
+                "duration_seconds": record["duration_seconds"],
+                "frames": original.get("frames", 0),
+                "start_capture_id": original.get("start_capture_id"),
+            }
 
         for row in rows:
             observed = datetime.fromisoformat(row["received_at"].replace("Z", "+00:00"))
@@ -1491,32 +1523,19 @@ def sighting_visits():
             else:
                 visit["level"] = max(evidence, visit["level"] * math.exp(-elapsed / decay_seconds))
                 if visit["level"] <= exit_level + 1e-9:
-                    finish(key)
+                    finished = finish(key)
+                    if finished is not None:
+                        yield finished
 
         for key in tuple(active):
-            finish(key)
-        adjusted = {visit["visit_id"]: visit for visit in visits}
-        for record in db.execute("SELECT * FROM visit_records"):
-            visit_id = record["visit_id"]
-            original = adjusted.pop(visit_id, {})
-            started = datetime.fromisoformat(record["start_at"])
-            if record["hidden"] or started < now - timedelta(days=30):
-                continue
-            local_start = started.astimezone(zone)
-            adjusted[visit_id] = {
-                "visit_id": visit_id,
-                "source": "manual" if visit_id.startswith("manual:") else "corrected",
-                "rabbit_id": record["rabbit_id"],
-                "device_id": record["device_id"],
-                "start_at": local_start.isoformat(),
-                "time_label": local_start.strftime("%Y-%m-%d %H:%M"),
-                "age_seconds": max(0, int((now - started).total_seconds())),
-                "duration_seconds": record["duration_seconds"],
-                "frames": original.get("frames", 0),
-                "start_capture_id": original.get("start_capture_id"),
-            }
-    visits = sorted(adjusted.values(), key=lambda visit: visit["age_seconds"], reverse=True)
-    return {"visits": visits, "days": 30, "decay_seconds": decay_seconds}
+            finished = finish(key)
+            if finished is not None:
+                yield finished
+        for record in db.execute("SELECT * FROM visit_records WHERE hidden = 0 AND start_at >= ?", (cutoff,)):
+            if record["visit_id"] not in applied_records:
+                result = record_visit(record)
+                if result is not None:
+                    yield result
 
 
 class VisitInput(BaseModel):
@@ -1624,9 +1643,35 @@ def delete_visit(visit_id: str):
 @app.post("/api/visits/query")
 def visit_sql(payload: VisitSqlInput):
     try:
-        return query_visits(sighting_visits()["visits"], payload.sql)
+        return query_visits(iter_sighting_visits(), payload.sql)
     except (sqlite3.Error, OverflowError, UnicodeError) as exc:
         raise HTTPException(400, f"Query could not run: {exc}") from exc
+
+
+@app.post("/api/visits/query.csv")
+async def visit_sql_csv(request: Request):
+    body = bytearray()
+    async for chunk in request.stream():
+        if len(body) + len(chunk) > 50000:
+            raise HTTPException(413, "Query form is too large.")
+        body.extend(chunk)
+    try:
+        fields = parse_qs(body.decode("utf-8"), max_num_fields=4)
+        sql, = fields.get("sql", [])
+        if not sql.strip() or len(sql) > 4000:
+            raise ValueError
+    except (ValueError, UnicodeError) as exc:
+        raise HTTPException(422, "Enter one SELECT query up to 4000 characters.") from exc
+
+    try:
+        path = await asyncio.to_thread(export_visits_csv, iter_sighting_visits(), sql)
+    except (sqlite3.Error, OverflowError, UnicodeError) as exc:
+        raise HTTPException(400, f"Query could not run: {exc}") from exc
+    return FileResponse(
+        path, media_type="text/csv", filename="bunnycam-visits.csv",
+        background=BackgroundTask(path.unlink, missing_ok=True),
+        headers={"Cache-Control": "no-store"},
+    )
 
 
 @app.put("/api/captures/{capture_id}/detections")

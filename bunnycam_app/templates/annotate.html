@@ -58,12 +58,7 @@
       <h1 class="page-title">{% include "_title_rabbit.html" %}Label this <span>frame</span></h1>
       <p id="frame-caption">{{ batch.frames[batch.current].caption }}</p>
     </div>
-    <nav aria-label="Main tabs">
-      <a href="/">Dashboard</a>
-      <a href="/annotations" aria-current="location">Annotations</a>
-      <a href="/views">Views</a>
-      <a href="/settings">Settings</a>
-    </nav>
+    {% with active_tab="/annotations" , tab_current="location" %}{% include "_main_tabs.html" %}{% endwith %}
   </header>
   <section class="panel">
     <p>Select a rabbit with the buttons or number keys, then drag with the left mouse button to draw its box. Click a box to select it. Saving with no boxes marks a frame as containing no visible rabbit.</p>

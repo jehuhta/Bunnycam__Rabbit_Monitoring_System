@@ -62,7 +62,7 @@
   <header>
     <div><h1 class="page-title">{% include "_title_rabbit.html" %}<span>Settings</span></h1><p class="muted">Settings for cameras and rabbit alerts</p></div>
     <div class="topline">
-      <nav aria-label="Main tabs"><a href="/">Dashboard</a><a href="/annotations">Annotations</a><a href="/views">Views</a><a href="/settings" aria-current="page">Settings</a></nav>
+      {% with active_tab="/settings" %}{% include "_main_tabs.html" %}{% endwith %}
       <label class="theme-picker">Theme
         <select id="theme-select"><option value="light">Light</option><option value="dark">Dark</option><option value="mauve">Catppuccin Mauve</option><option value="retro">Retro Pixel</option></select>
       </label>
@@ -113,6 +113,14 @@
     </section>
 
     <form id="settings-form">
+      <section class="panel" aria-labelledby="detection-confidence-title">
+        <h2 id="detection-confidence-title">Detection confidence</h2>
+        <label for="sighting-confidence">Sighting threshold (%)
+          <input id="sighting-confidence" type="number" min="5" max="100" step="1"
+                 value="{{ settings.sighting_confidence_percent }}" required>
+        </label>
+        <p class="muted">Applies to new detections on all cameras. Lower values can catch more sightings and increase false positives.</p>
+      </section>
       <section class="panel" aria-labelledby="timezone-title">
         <h2 id="timezone-title">Timezone</h2>
         <label>Annotations and sightings chart
@@ -350,6 +358,7 @@
         };
       });
       const payload={
+        sighting_confidence_percent:Number(document.querySelector('#sighting-confidence').value),
         timezone:document.querySelector("#app-timezone").value.trim(),
         camera_profiles:cameraProfiles,
         camera_labels:cameraLabels,

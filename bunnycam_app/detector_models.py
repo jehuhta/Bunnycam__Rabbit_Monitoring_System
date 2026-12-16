@@ -1,15 +1,27 @@
 """Checkpoint selection shared by the web app and the detector worker."""
 import json
 from pathlib import Path
-import re
 import sqlite3
 
-MODEL_NAME_PATTERN = re.compile(r"Model ([0-9]+)\.([0-9]+)-([A-Za-z0-9_]+)\.(?:pt|onnx)", re.IGNORECASE)
+DEFAULT_SIGHTING_CONFIDENCE_PERCENT = 35
+MIN_SIGHTING_CONFIDENCE_PERCENT = 5
+
 APPROVED_DIR = Path(__file__).with_name("pilot_weights")
 
 
+def valid_model_filename(name: object) -> bool:
+    return (
+        isinstance(name, str)
+        and bool(Path(name).stem.strip(". "))
+        and not any(char in name for char in ("/", "\\"))
+        and all(char.isprintable() for char in name)
+        and Path(name).suffix.lower() in {".pt", ".onnx"}
+        and len(name.encode("utf-8")) <= 255
+    )
+
+
 def approved_checkpoint(name: str | None, model_dir: Path | None = None) -> Path | None:
-    if not isinstance(name, str) or not MODEL_NAME_PATTERN.fullmatch(name):
+    if not valid_model_filename(name):
         return None
     if name.lower().endswith(".onnx"):
         if model_dir is None:

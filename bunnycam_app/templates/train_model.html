@@ -21,6 +21,9 @@
     * { box-sizing:border-box; }
     body { max-width:860px; padding:1.25rem; margin:auto; font:15px/1.5 system-ui,sans-serif; background:var(--page); color:var(--text); }
     a { color:var(--accent); }
+    nav { display:flex; flex-wrap:wrap; gap:.35rem; }
+    nav a { padding:.35rem .65rem; border-radius:8px; text-decoration:none; }
+    nav a[aria-current] { background:var(--accent-soft, var(--panel)); font-weight:700; }
     h1 { margin:.6rem 0 0; }
     p { margin:.35rem 0 .75rem; color:var(--muted); }
     .panel { margin:1rem 0; padding:1.1rem; border:1px solid var(--border); background:var(--panel); border-radius:14px; }
@@ -39,7 +42,7 @@
 </head>
 <body>
   <header>
-    <a href="/annotations">← Annotations</a>
+    {% with active_tab="/annotations" , tab_current="location" %}{% include "_main_tabs.html" %}{% endwith %}
     <h1 class="page-title">{% include "_title_rabbit.html" %}Train a <span>model</span></h1>
     <p>Download a training kit for a box and run it on your desktop.</p>
   </header>
