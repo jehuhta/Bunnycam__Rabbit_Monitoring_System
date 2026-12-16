@@ -18,6 +18,10 @@ The visit chart looks back 4, 8, 12, or 24 hours from **Now** on the left. Marke
 
 Bunnycam runs a pilot detector that can miss or misidentify rabbits. Phone notifications are planned.
 
+## How Bunnycam works
+
+![Bunnycam flowchart showing camera uploads, Raspberry Pi storage and detection, remote access, and the desktop training loop](docs/images/bunnycam-flowchart.png)
+
 ## From a camera frame to a model
 
 ![Annotations filters with a date window, overnight slider, and confidence ranges](hardware/images/annotation-filters.png)
