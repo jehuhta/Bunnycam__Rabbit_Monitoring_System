@@ -1434,6 +1434,8 @@ def sighting_visits():
 def iter_sighting_visits(days: int | None = None):
     """Estimate visits in order from camera detections and apply user records."""
     decay_seconds = 90
+    start_confirmations = 2
+    start_window_seconds = 60
     exit_level = math.exp(-1)
     zone = ZoneInfo(get_settings()["timezone"])
     now = datetime.now(timezone.utc)
@@ -1456,6 +1458,7 @@ def iter_sighting_visits(days: int | None = None):
 
         applied_records = set()
         active = {}
+        pending = {}
 
         def finish(key):
             visit = active.pop(key)
@@ -1505,11 +1508,25 @@ def iter_sighting_visits(days: int | None = None):
             visit = active.get(key)
             confirmed = row["confidence"] is not None
             if visit is None:
-                if confirmed:
-                    active[key] = {
+                candidate = pending.get(key)
+                if candidate is not None and (observed - candidate["start"]).total_seconds() > start_window_seconds:
+                    candidate = None
+                    pending.pop(key, None)
+                if not confirmed:
+                    continue
+                if candidate is None:
+                    pending[key] = {
                         "start": observed, "start_capture_id": row["capture_id"],
-                        "end": observed, "last_frame": observed, "frames": 1, "level": 1.0,
+                        "confirmations": 1,
                     }
+                    continue
+                candidate["confirmations"] += 1
+                if candidate["confirmations"] >= start_confirmations:
+                    active[key] = {
+                        "start": candidate["start"], "start_capture_id": candidate["start_capture_id"],
+                        "end": observed, "last_frame": observed, "frames": candidate["confirmations"], "level": 1.0,
+                    }
+                    pending.pop(key, None)
                 continue
 
             # A single analyzed frame represents at most one normal camera interval.
@@ -1808,6 +1825,11 @@ def image(capture_id: str):
         image_path_for(capture_id), media_type="image/jpeg",
         headers={"Cache-Control": "private, max-age=300"},
     )
+
+
+@app.get("/assets/favicon.png", include_in_schema=False)
+def favicon():
+    return FileResponse(BASE_DIR / "static" / "favicon.png", media_type="image/png")
 
 
 @app.get("/assets/rabbit-illustrations.png")

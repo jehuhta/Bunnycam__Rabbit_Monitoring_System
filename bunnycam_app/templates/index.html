@@ -188,12 +188,14 @@
         <div><h2 id="rabbit-activity-title">Last seen at either box</h2><p class="muted">Time since the detector last identified each rabbit.</p></div>
         <span id="detector-state" class="status {{ 'online' if pilot_active else 'unknown' }}">{{ 'Detector active' if pilot_active else 'Detector inactive' }}</span>
       </div>
+      <label><input id="show-alert-time" type="checkbox"> Show time counted toward alerts</label>
       <div class="rabbit-grid">
         {% for rabbit in rabbits %}
         <article class="rabbit-card" data-rabbit="{{ rabbit.rabbit_id }}" data-state="{{ rabbit.state }}">
           <h3>{{ rabbit.label }}</h3>
           <div class="rabbit-age" data-rabbit-age>{% if rabbit.age_seconds is not none %}{{ format_age(rabbit.age_seconds) }}{% else %}No detections recorded{% endif %}</div>
           <div class="muted" data-rabbit-location>{% if rabbit.location %}Last seen at {{ rabbit.location }}{% else %}Waiting for a model sighting{% endif %}</div>
+          <div class="muted" data-rabbit-alert-time hidden>{% if rabbit.threshold_age_seconds is not none %}{{ format_age(rabbit.threshold_age_seconds).removesuffix(' ago') }} counted toward {{ rabbit.alert_after_hours }}h alert{% else %}Alert timer starts after the first sighting{% endif %}</div>
           <span class="rabbit-state" data-rabbit-state>{% if rabbit.state == 'alert' %}Alert threshold reached{% elif rabbit.state == 'warning' %}Warning threshold reached{% elif rabbit.state == 'normal' %}Within range{% else %}Waiting for detector{% endif %}</span>
         </article>
         {% endfor %}
@@ -474,6 +476,18 @@
       while (value >= 1024 && i < units.length - 1) { value /= 1024; i++; }
       return `${value.toFixed(i === 0 ? 0 : 1)} ${units[i]}`;
     };
+    const alertTimeToggle = document.querySelector('#show-alert-time');
+    const alertTimeDetails = document.querySelectorAll('[data-rabbit-alert-time]');
+    const showAlertTime = () => {
+      alertTimeDetails.forEach(detail => { detail.hidden = !alertTimeToggle.checked; });
+    };
+    try { alertTimeToggle.checked = localStorage.getItem('bunnycam-show-alert-time') === 'on'; } catch (_) {}
+    alertTimeToggle.addEventListener('change', () => {
+      showAlertTime();
+      try { localStorage.setItem('bunnycam-show-alert-time', alertTimeToggle.checked ? 'on' : 'off'); } catch (_) {}
+    });
+    showAlertTime();
+
     const confidenceToggle = document.querySelector('#show-camera-confidence');
     const cameraDashboard = document.querySelector('.dashboard');
     const confidenceThreshold = document.querySelector('#camera-confidence-threshold');
@@ -602,6 +616,9 @@
           card.dataset.state = rabbit.state;
           card.querySelector('[data-rabbit-age]').textContent = rabbit.age_seconds === null ? 'No detections recorded' : formatAge(rabbit.age_seconds);
           card.querySelector('[data-rabbit-location]').textContent = rabbit.location ? `Last seen at ${rabbit.location}` : 'Waiting for a model sighting';
+          card.querySelector('[data-rabbit-alert-time]').textContent = rabbit.threshold_age_seconds == null
+            ? 'Alert timer starts after the first sighting'
+            : `${formatAge(rabbit.threshold_age_seconds).replace(/ ago$/, '')} counted toward ${rabbit.alert_after_hours}h alert`;
           const state = {normal:'Within range',warning:'Warning threshold reached',alert:'Alert threshold reached',unknown:'Waiting for detector'};
           card.querySelector('[data-rabbit-state]').textContent = state[rabbit.state] || state.unknown;
         });

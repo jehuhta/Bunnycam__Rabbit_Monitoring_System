@@ -12,7 +12,7 @@ The Raspberry Pi receives JPEGs from both cameras, stores frames and labels, and
 
 **Date and time range** is one continuous window. The slider starts at four days ago and expands when you type a date outside it. **Daily hours** repeats within that window and can cross midnight. Both use the timezone in Settings. Each rabbit’s confidence slider filters recorded model scores. Drag on any track to select a range, drag the highlighted band to move it, then choose **Apply filters**.
 
-The dashboard checks for uploads every five seconds. Visits are tracked separately for each rabbit and camera. A confirmed detection starts or reinforces a visit. Weak scores can sustain it, and roughly 90 seconds of analyzed frames with zero confidence closes it. Camera downtime does not count toward decay. The chart shows the span between confirmed frames, so a single-frame visit appears at zero seconds.
+The dashboard checks for uploads every five seconds. Visits are tracked separately for each rabbit and camera. Two confirmed detections within 60 seconds start a visit, using the first detection as the start time; later confirmed detections reinforce it. Weak scores can sustain it, and roughly 90 seconds of analyzed frames with zero confidence closes it. Camera downtime does not count toward decay.
 
 Automatic image cleanup is disabled by default. Settings can expire unreviewed frames by age in days, or delete discarded frames eight hours after discard. Existing discarded frames get an eight-hour grace period from the upgrade. Kept frames and their annotations are exempt. Cleanup runs on save and hourly while the app is running.
 

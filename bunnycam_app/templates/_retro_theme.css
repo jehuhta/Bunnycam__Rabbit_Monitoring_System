@@ -108,11 +108,16 @@
     [data-theme="dark"] .title-rabbit::after { transform:rotate(32deg); }
     [data-theme="mauve"] .title-rabbit { --fur:#d9b8fb; --ear:#f38ba8; }
     [data-theme="mauve"] .title-rabbit::before { transform:rotate(-35deg); }
-    [data-theme="retro"] .title-rabbit { --fur:#ffd36b; --ear:#e06fa4; }
-    [data-theme="retro"] .title-rabbit,
+    [data-theme="retro"] .title-rabbit {
+      width:52px;
+      height:56px;
+      border-radius:0;
+      box-shadow:none;
+      background:center / contain no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 52 56' shape-rendering='crispEdges'%3E%3Cpath fill='%23ffd36b' d='M5 0h12v18h18V0h12v18h5v38H0V18h5z'/%3E%3Cpath fill='%23e06fa4' d='M8 3h6v22H8zM38 3h6v22h-6zM24 42h4v4h-4z'/%3E%3Cpath fill='%23332541' d='M14 33h4v4h-4zM34 33h4v4h-4z'/%3E%3Cpath fill='%23ccaa56' d='M0 51h52v5H0z'/%3E%3C/svg%3E");
+    }
     [data-theme="retro"] .title-rabbit::before,
     [data-theme="retro"] .title-rabbit::after,
-    [data-theme="retro"] .title-rabbit > i { border-radius:0; transform:none; }
+    [data-theme="retro"] .title-rabbit > i { display:none; }
 
     :root nav[aria-label="Main tabs"] a:is(:hover, :focus-visible) {
       background:var(--accent);
