@@ -20,18 +20,7 @@ Bunnycam runs a pilot detector that can miss or misidentify rabbits. Phone notif
 
 ## How Bunnycam works
 
-```mermaid
-flowchart TD
-    cameras["ESP32 cameras · one per litter box"]
-    pi["Raspberry Pi · saves frames and detects rabbits"]
-    browser["Dashboard · latest snapshots and visit history"]
-    training["Desktop · train on labeled frames"]
-
-    cameras -->|JPEG over Wi-Fi| pi
-    pi --> browser
-    browser -->|Label and export frames| training
-    training -.->|Upload ONNX model| pi
-```
+![Bunnycam flowchart showing camera uploads, Raspberry Pi storage and detection, remote access, and the desktop training loop](docs/images/bunnycam-flowchart.png)
 
 ## From a camera frame to a model
 
