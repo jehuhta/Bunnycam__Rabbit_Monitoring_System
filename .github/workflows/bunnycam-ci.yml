@@ -12,6 +12,8 @@ jobs:
   web:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    env:
+      PYTEST_ADDOPTS: "-qq -p ci_report -o console_output_style=classic"
     defaults:
       run:
         working-directory: bunnycam_app
@@ -26,6 +28,33 @@ jobs:
           cache-dependency-path: |
             bunnycam_app/requirements.txt
             bunnycam_app/requirements-test.txt
-      - run: python -m pip install -r requirements.txt -r requirements-test.txt
-      - run: python -m playwright install --with-deps firefox
-      - run: python -m pytest -q
+      - name: Install Bunnycam and test dependencies
+        run: python -m pip install -r requirements.txt -r requirements-test.txt
+      - name: Install Firefox for browser tests
+        run: python -m playwright install --with-deps firefox
+      - name: Check that every test belongs to exactly one CI step
+        run: python ci_coverage.py
+      - name: Annotations · Next leaves frames unsaved
+        if: ${{ !cancelled() }}
+        run: python -m pytest tests/test_annotator.py::test_next_does_not_save
+      - name: Firefox hotkeys · Select, navigate, reset, save and discard
+        if: ${{ !cancelled() }}
+        run: python -m pytest tests/test_annotator.py::test_keyboard_shortcuts
+      - name: Touch annotation · Keep the mobile keyboard closed
+        if: ${{ !cancelled() }}
+        run: python -m pytest tests/test_annotator.py::test_touch_editor_avoids_text_focus
+      - name: Database · Reject duplicate primary keys
+        if: ${{ !cancelled() }}
+        run: python -m pytest tests/test_database.py::test_database_primary_keys tests/test_database.py::test_query_snapshot_primary_keys
+      - name: Visit records · Read-only SQL and CSV export
+        if: ${{ !cancelled() }}
+        run: python -m pytest tests/test_database.py::test_query_and_csv_reject_unsafe_sql tests/test_database.py::test_query_and_csv_allow_read_only_reports
+      - name: Visit detection · Two of three frames and decay
+        if: ${{ !cancelled() }}
+        run: python -m pytest tests/test_visits.py
+      - name: Camera uploads · Enforce the 10 MiB limit
+        if: ${{ !cancelled() }}
+        run: python -m pytest tests/test_upload.py
+      - name: Wi-Fi privacy · Allow camera uploads only
+        if: ${{ !cancelled() }}
+        run: python -m pytest tests/test_lan_access.py

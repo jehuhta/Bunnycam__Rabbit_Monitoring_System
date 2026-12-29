@@ -17,6 +17,7 @@ def post_upload(web, body, headers=None):
 
 
 def test_oversized_content_length_rejected_before_reading(web):
+    """Reject a declared size over 10 MiB before reading the body."""
     async def body():
         pytest.fail("The server read the body despite the oversized Content-Length")
         yield b""
@@ -27,6 +28,7 @@ def test_oversized_content_length_rejected_before_reading(web):
 
 
 def test_oversized_stream_stops_at_first_excess_byte(web):
+    """Stop reading a stream at the first byte over 10 MiB."""
     async def body():
         for _ in range(160):
             yield b"x" * 65536
@@ -39,8 +41,9 @@ def test_oversized_stream_stops_at_first_excess_byte(web):
     assert not list(web.IMAGE_DIR.iterdir())
 
 
-@pytest.mark.parametrize("streamed", [False, True])
+@pytest.mark.parametrize("streamed", [False, True], ids=["declared size", "streamed"])
 def test_exactly_10_mib_is_accepted(web, jpeg, streamed):
+    """Accept a JPEG of exactly 10 MiB"""
     # JPEG readers accept padding after the end marker.
     image = jpeg.ljust(LIMIT, b"\0")
 

@@ -41,9 +41,38 @@ def check_keys(db, expected):
         assert error.value.sqlite_errorcode in (
             sqlite3.SQLITE_CONSTRAINT_PRIMARYKEY, sqlite3.SQLITE_CONSTRAINT_ROWID,
         ), table
+        for name in key:
+            column_type = next(column[2] for column in columns if column[1] == name)
+            if column_type == "INTEGER":
+                # SQLite assigns an integer row ID automatically.
+                continue
+            with pytest.raises(sqlite3.IntegrityError, match="NOT NULL|cannot be NULL"):
+                db.execute(f'UPDATE "{table}" SET "{name}" = NULL')
+            null_values = ", ".join("NULL" if col[1] == name else f'"{col[1]}"' for col in columns)
+            if table == "captures":
+                null_values = null_values.replace('"filename"', "'other.jpg'")
+            with pytest.raises(sqlite3.IntegrityError, match="NOT NULL|cannot be NULL"):
+                db.execute(f'INSERT INTO "{table}" SELECT {null_values} FROM "{table}" LIMIT 1')
 
 
-def test_database_primary_keys(web):
+def test_database_primary_keys(web, tmp_path, monkeypatch):
+    """All eight application tables reject duplicate and null keys, including legacy databases."""
+    legacy = tmp_path / "legacy.sqlite3"
+    with closing(sqlite3.connect(legacy)) as db:
+        db.executescript("""
+            CREATE TABLE notification_limits (scope TEXT PRIMARY KEY, next_allowed INTEGER NOT NULL);
+            INSERT INTO notification_limits VALUES ('reply', 123);
+        """)
+    monkeypatch.setattr(web, "DB_PATH", legacy)
+    web.init_db()
+    web.init_db()
+    with closing(web.connect_db()) as db:
+        assert db.execute("SELECT next_allowed FROM notification_limits WHERE scope='reply'").fetchone()[0] == 123
+        with pytest.raises(sqlite3.IntegrityError, match="cannot be NULL"):
+            db.execute("INSERT INTO notification_limits VALUES (NULL, 1)")
+        with pytest.raises(sqlite3.IntegrityError, match="cannot be NULL"):
+            db.execute("UPDATE notification_limits SET scope=NULL")
+    monkeypatch.undo()
     with closing(web.connect_db()) as source, closing(sqlite3.connect(":memory:")) as db:
         source.backup(db)
         db.executescript("""
@@ -61,6 +90,7 @@ def test_database_primary_keys(web):
 
 
 def test_query_snapshot_primary_keys(web):
+    """Visits, alerts and uptime reject duplicate primary keys."""
     from visit_query import SNAPSHOT_SCHEMA
 
     with closing(sqlite3.connect(":memory:")) as db:
@@ -101,6 +131,7 @@ def test_query_snapshot_primary_keys(web):
     "SELECT * FROM app_settings",
 ])
 def test_query_and_csv_reject_unsafe_sql(server, sql):
+    """Blocked in preview and CSV"""
     preview = httpx.post(f"{server}/api/visits/query", json={"sql": sql})
     export = httpx.post(f"{server}/api/visits/query.csv", data={"sql": sql})
     for response in (preview, export):
@@ -109,6 +140,7 @@ def test_query_and_csv_reject_unsafe_sql(server, sql):
 
 
 def test_query_and_csv_allow_read_only_reports(web, server, jpeg):
+    """Read-only reports work in the preview and CSV export."""
     web.store_upload(jpeg, "sample", "bunnycam-cam-1")
     visit = web.create_visit(web.VisitInput(
         rabbit_id="aune", device_id="bunnycam-cam-1",

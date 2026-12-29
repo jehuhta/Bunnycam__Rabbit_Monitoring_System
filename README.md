@@ -2,7 +2,7 @@
 
 Bunnycam shows when Dippi and Aune last visited either litter box and how long each visit lasted. Two ESP32 cameras send snapshots to a Raspberry Pi 5. From a browser, you can check the boxes, review the detector’s calls, and label frames for the next model.
 
-[Run the app](bunnycam_app/README.md#run-locally) · [Set up phone alerts](bunnycam_app/README.md#phone-alerts) · [Train a model](bunnycam_app/README.md#desktop-training-kit) · [Build a camera mount](hardware/README.md)
+[Run the app](bunnycam_app/README.md#run-locally) · [Set up phone alerts](bunnycam_app/README.md#phone-alerts) · [Train a model](bunnycam_app/README.md#desktop-training-kit) · [Build a camera mount](hardware/README.md) · [Run tests](#run-tests-before-pushing)
 
 ![Bunnycam dashboard with camera previews from both litter boxes](hardware/images/dashboard.png)
 
@@ -41,6 +41,24 @@ The printable enclosure keeps the camera angle repeatable between sessions. Choo
 ![CAD rendering of the adjustable camera mount](hardware/images/adjustable-mount.png)
 
 [Compare mounts and find the STL files](hardware/README.md) · [Camera capture firmware](ESP32_S3_CAM/BunnycamCapture/BunnycamCapture.ino)
+
+## Run tests before pushing
+
+From the repository root, run `bunnycam-ci` to check your current files, including uncommitted edits. The tests use a temporary SQLite database and a local Firefox browser. GitHub Actions runs the checks again after you push.
+
+With `uv` installed, add this alias to `~/.bashrc` and open a new terminal, or paste it into your current Bash session to use it immediately.
+
+```bash
+alias bunnycam-ci='uv run --directory bunnycam_app --no-project --python 3.13 --with-requirements requirements.txt --with-requirements requirements-test.txt python -m pytest -qq -p ci_report -o console_output_style=classic'
+```
+
+Install Playwright’s Firefox browser once before your first run, or again if Playwright asks for a newer version.
+
+```bash
+uv run --directory bunnycam_app --no-project --python 3.13 \
+  --with-requirements requirements.txt --with-requirements requirements-test.txt \
+  python -m playwright install firefox
+```
 
 ## Project layout
 

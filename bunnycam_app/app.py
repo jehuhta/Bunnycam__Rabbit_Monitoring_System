@@ -14,6 +14,7 @@ import tempfile
 import zipfile
 from contextlib import asynccontextmanager, closing, suppress
 from datetime import datetime, time, timedelta, timezone
+from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError, available_timezones
@@ -105,12 +106,15 @@ async def retention_worker() -> None:
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     # Keep one idle connection open so short requests do not trigger a last-close checkpoint.
-    with closing(connect_db()) as wal_anchor:
+    with closing(connect_db(check_same_thread=False)) as wal_anchor:
         wal_anchor.execute("SELECT 1 FROM sqlite_master LIMIT 1").fetchone()
+        app.state.wal_anchor = wal_anchor
         task = asyncio.create_task(retention_worker())
         try:
             yield
         finally:
+            app.state.wal_anchor = None
+            cached_latest_sightings.cache_clear()
             task.cancel()
             with suppress(asyncio.CancelledError):
                 await task
@@ -137,8 +141,8 @@ app.add_middleware(CameraUploadOnly)
 templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
 
 
-def connect_db() -> sqlite3.Connection:
-    db = sqlite3.connect(DB_PATH, timeout=10)
+def connect_db(*, check_same_thread=True) -> sqlite3.Connection:
+    db = sqlite3.connect(DB_PATH, timeout=10, check_same_thread=check_same_thread)
     db.row_factory = sqlite3.Row
     db.execute("PRAGMA foreign_keys = ON")
     # WAL + NORMAL avoids forcing the USB flash drive to sync on every small write.
@@ -214,7 +218,7 @@ def init_db() -> None:
         db.execute("PRAGMA journal_mode=WAL")
         db.execute(
             """CREATE TABLE IF NOT EXISTS captures (
-                id TEXT PRIMARY KEY,
+                id TEXT PRIMARY KEY NOT NULL,
                 filename TEXT NOT NULL UNIQUE,
                 device_id TEXT NOT NULL,
                 image_type TEXT NOT NULL,
@@ -235,19 +239,19 @@ def init_db() -> None:
         )
         db.execute(
             """CREATE TABLE IF NOT EXISTS app_settings (
-                setting_key TEXT PRIMARY KEY,
+                setting_key TEXT PRIMARY KEY NOT NULL,
                 setting_value TEXT NOT NULL
             )"""
         )
         db.execute(
             """CREATE TABLE IF NOT EXISTS notification_limits (
-                scope TEXT PRIMARY KEY,
+                scope TEXT PRIMARY KEY NOT NULL,
                 next_allowed INTEGER NOT NULL
             )"""
         )
         db.execute(
             """CREATE TABLE IF NOT EXISTS annotation_sets (
-                capture_id TEXT PRIMARY KEY,
+                capture_id TEXT PRIMARY KEY NOT NULL,
                 updated_at TEXT NOT NULL,
                 FOREIGN KEY(capture_id) REFERENCES captures(id) ON DELETE CASCADE
             )"""
@@ -280,7 +284,7 @@ def init_db() -> None:
         )
         db.execute(
             """CREATE TABLE IF NOT EXISTS visit_records (
-                visit_id TEXT PRIMARY KEY,
+                visit_id TEXT PRIMARY KEY NOT NULL,
                 rabbit_id TEXT NOT NULL CHECK (rabbit_id IN ('aune', 'dippi')),
                 device_id TEXT NOT NULL,
                 start_at TEXT NOT NULL,
@@ -290,7 +294,7 @@ def init_db() -> None:
         )
         db.execute(
             """CREATE TABLE IF NOT EXISTS model_overlays (
-                capture_id TEXT PRIMARY KEY REFERENCES captures(id) ON DELETE CASCADE,
+                capture_id TEXT PRIMARY KEY NOT NULL REFERENCES captures(id) ON DELETE CASCADE,
                 overlay TEXT NOT NULL
             )"""
         )
@@ -298,6 +302,19 @@ def init_db() -> None:
             "CREATE INDEX IF NOT EXISTS idx_rabbit_sightings_latest "
             "ON rabbit_sightings(rabbit_id, detected_at DESC, capture_id DESC)"
         )
+        # Older SQLite tables allow NULL in a text primary key. Protect existing
+        # databases in place, without rebuilding captures and their foreign keys.
+        for table, key in (
+            ("captures", "id"), ("app_settings", "setting_key"), ("notification_limits", "scope"),
+            ("annotation_sets", "capture_id"), ("visit_records", "visit_id"), ("model_overlays", "capture_id"),
+        ):
+            columns = db.execute(f"PRAGMA table_info({table})")
+            if any(row["name"] == key and row["notnull"] for row in columns):
+                continue
+            for operation in ("INSERT", "UPDATE"):
+                db.execute(f"""CREATE TRIGGER IF NOT EXISTS {table}_require_key_{operation}
+                    BEFORE {operation} ON {table} WHEN NEW.{key} IS NULL
+                    BEGIN SELECT RAISE(ABORT, 'Primary key cannot be NULL'); END""")
         db.execute(
             "INSERT OR IGNORE INTO app_settings VALUES ('ntfy_topic', ?)",
             (json.dumps("bunnycam-" + secrets.token_hex(16)),),
@@ -510,41 +527,40 @@ PREVIOUS_SIGHTING = f"""(
 )"""
 
 
+def latest_sightings():
+    # Use the same reviewed visits as the chart, including manual corrections.
+    latest = {}
+    for visit in iter_sighting_visits(include_last_seen=True):
+        rabbit = visit["rabbit_id"]
+        end = visit["last_seen"]
+        if rabbit not in latest or end > latest[rabbit]["last_seen"]:
+            latest[rabbit] = visit
+    return latest
+
+
+@lru_cache(maxsize=1)
+def cached_latest_sightings(version):
+    return latest_sightings()
+
+
 def rabbit_status(settings: dict) -> list[dict]:
-    with closing(connect_db()) as db:
-        latest = {
-            rabbit_id: db.execute(
-                f"""SELECT confidence, detected_at, device_id, capture_id FROM (
-                    SELECT * FROM (
-                        SELECT rs.confidence, rs.detected_at, c.device_id, rs.capture_id
-                        FROM rabbit_sightings rs JOIN captures c ON c.id = rs.capture_id
-                        WHERE rs.rabbit_id = ? AND {PREVIOUS_SIGHTING} IS NOT NULL
-                        ORDER BY rs.detected_at DESC, rs.capture_id DESC LIMIT 1
-                    )
-                    UNION ALL
-                    SELECT NULL, datetime(start_at, '+' || duration_seconds || ' seconds'), device_id, NULL
-                    FROM visit_records
-                    WHERE rabbit_id = ? AND hidden = 0 AND visit_id GLOB 'manual:*'
-                ) ORDER BY julianday(detected_at) DESC LIMIT 1""",
-                (rabbit_id, rabbit_id),
-            ).fetchone()
-            for rabbit_id in RABBIT_IDS
-        }
+    anchor = getattr(app.state, "wal_anchor", None)
+    if anchor is None:
+        # The standalone notification process runs without the web lifespan.
+        latest = latest_sightings()
+    else:
+        # Compare data_version on the same connection across web requests.
+        latest = cached_latest_sightings(anchor.execute("PRAGMA data_version").fetchone()[0])
 
     now = datetime.now(timezone.utc)
     alerts = settings["rabbit_alerts"]
     rabbits = []
     for rabbit_id in RABBIT_IDS:
-        sighting = latest[rabbit_id]
+        sighting = latest.get(rabbit_id)
         age_seconds = None
         if sighting:
-            try:
-                seen_at = datetime.fromisoformat(sighting["detected_at"].replace("Z", "+00:00"))
-                if seen_at.tzinfo is None:
-                    seen_at = seen_at.replace(tzinfo=timezone.utc)
-                age_seconds = max(0, int((now - seen_at).total_seconds()))
-            except ValueError:
-                pass
+            seen_at = sighting["last_seen"]
+            age_seconds = max(0, int((now - seen_at).total_seconds()))
         threshold_age = age_seconds
         device_id = sighting["device_id"] if sighting else None
         camera = settings["camera_profiles"].get(device_id, {})
@@ -567,7 +583,7 @@ def rabbit_status(settings: dict) -> list[dict]:
             "age_seconds": age_seconds,
             "threshold_age_seconds": threshold_age,
             "capture_id": sighting["capture_id"] if sighting else None,
-            "last_seen_at": sighting["detected_at"] if sighting else None,
+            "last_seen_at": seen_at.isoformat() if sighting else None,
             "device_id": device_id,
             "location": settings["camera_labels"].get(device_id, device_id) if device_id else None,
             "confidence": sighting["confidence"] if sighting else None,
@@ -1750,7 +1766,7 @@ def sighting_visits(include_uptime: bool = False):
     return result
 
 
-def iter_sighting_visits(days: int | None = None, *, active_only: bool = False):
+def iter_sighting_visits(days: int | None = None, *, active_only: bool = False, include_last_seen: bool = False):
     """Estimate visits in order from camera detections and apply user records."""
     decay_seconds = 90
     exit_level = math.exp(-1)
@@ -1795,6 +1811,9 @@ def iter_sighting_visits(days: int | None = None, *, active_only: bool = False):
             }
             record = db.execute("SELECT * FROM visit_records WHERE visit_id = ?", (original["visit_id"],)).fetchone()
             if record is None:
+                if include_last_seen:
+                    original.update(last_seen=visit["end"], capture_id=visit["last_capture_id"],
+                                    confidence=visit["confidence"])
                 return original
             applied_records.add(record["visit_id"])
             return record_visit(record, original)
@@ -1805,7 +1824,7 @@ def iter_sighting_visits(days: int | None = None, *, active_only: bool = False):
                 return None
             original = original or {}
             local_start = started.astimezone(zone)
-            return {
+            result = {
                 "visit_id": record["visit_id"],
                 "source": "manual" if record["visit_id"].startswith("manual:") else "corrected",
                 "rabbit_id": record["rabbit_id"],
@@ -1817,6 +1836,10 @@ def iter_sighting_visits(days: int | None = None, *, active_only: bool = False):
                 "frames": original.get("frames", 0),
                 "start_capture_id": original.get("start_capture_id"),
             }
+            if include_last_seen:
+                result.update(last_seen=started.astimezone(timezone.utc) + timedelta(seconds=record["duration_seconds"]),
+                              capture_id=None, confidence=None)
+            return result
 
         for row in rows:
             observed = datetime.fromisoformat(row["received_at"].replace("Z", "+00:00"))
@@ -1835,6 +1858,7 @@ def iter_sighting_visits(days: int | None = None, *, active_only: bool = False):
                     active[key] = {
                         "start": first[1], "start_capture_id": first[0],
                         "end": observed, "last_frame": observed, "frames": 2, "level": 1.0,
+                        "last_capture_id": row["capture_id"], "confidence": row["confidence"],
                     }
                 continue
 
@@ -1844,12 +1868,19 @@ def iter_sighting_visits(days: int | None = None, *, active_only: bool = False):
             visit["last_frame"] = observed
             threshold = row["threshold"]
             evidence = min(1.0, (row["score"] or 0) / threshold) if threshold else 0
-            if confirmed:
-                visit.update(end=observed, frames=visit["frames"] + 1, level=1.0)
+            if confirmed and row["previous_id"] is not None:
+                # Count a pending detection only once its partner confirms it.
+                extra = 1 if row["previous_id"] == visit["last_capture_id"] else 2
+                visit.update(end=observed, frames=visit["frames"] + extra, level=1.0,
+                             last_capture_id=row["capture_id"], confidence=row["confidence"])
             else:
+                if confirmed:
+                    evidence = 0
                 visit["level"] = max(evidence, visit["level"] * math.exp(-elapsed / decay_seconds))
                 if visit["level"] <= exit_level + 1e-9:
                     finished = finish(key)
+                    if confirmed:
+                        pending[key] = (row["capture_id"], observed)
                     if finished is not None and not active_only:
                         yield finished
 

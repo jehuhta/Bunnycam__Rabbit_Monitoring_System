@@ -44,6 +44,7 @@ def draw_box(page):
 
 
 def test_next_does_not_save(web, editor):
+    """Next leaves plain, high-confidence and edited frames unsaved and restores drafts."""
     page, frames = editor
     writes = []
     page.on("request", lambda request: writes.append(request.url) if request.method in ("PUT", "POST") else None)
@@ -61,6 +62,7 @@ def test_next_does_not_save(web, editor):
 
 
 def test_keyboard_shortcuts(web, editor):
+    """Firefox hotkeys switch rabbits, reset boxes, navigate, save and discard."""
     page, frames = editor
     page.locator("#show-model-boxes").click()
     for key, rabbit in [("2", "1"), ("1", "0"), ("2", "1")]:
@@ -84,3 +86,23 @@ def test_keyboard_shortcuts(web, editor):
     page.wait_for_url(f"**/annotate/{frames[2]}?state=all")
     expect(page.locator("#write-status")).to_have_text("All changes saved.")
     assert web.capture_row(frames[1])["review_state"] == "discard"
+
+
+def test_touch_editor_avoids_text_focus(server, browser, editor):
+    """Touch navigation and drawing leave the hidden shortcut input unfocused."""
+    _, frames = editor
+    page = browser.new_page(has_touch=True, viewport={"width": 390, "height": 844})
+    try:
+        page.goto(f"{server}/annotate/{frames[0]}?state=all")
+        page.wait_for_function("document.querySelector('#overlay').width === 640")
+        assert not page.evaluate("matchMedia('(hover: hover) and (pointer: fine)').matches")
+        expect(page.locator("#keyboard-capture")).not_to_be_focused()
+        page.locator("#show-model-boxes").tap()
+        expect(page.locator("#keyboard-capture")).not_to_be_focused()
+        page.locator("#overlay").tap()
+        expect(page.locator("#keyboard-capture")).not_to_be_focused()
+        page.locator("#next").tap()
+        page.wait_for_url(f"**/annotate/{frames[1]}?state=all")
+        expect(page.locator("#keyboard-capture")).not_to_be_focused()
+    finally:
+        page.close()
