@@ -100,11 +100,13 @@
       </div>
     </section>
     <section class="panel">
-      <h2>Query visits and alerts with SQL</h2>
-      <p class="muted">Query all retained visits and current alerts. The preview shows up to 300 rows. Export CSV to download the full query result.</p>
+      <h2>Query visits, alerts and camera uptime with SQL</h2>
+      <p class="muted">Query retained visits, current alerts and camera uptime. The preview shows up to 300 rows. Export CSV to download the full query result.</p>
       <p><code>visits({{ columns|join(', ') }})</code></p>
       <p><code>alerts({{ alert_columns|join(', ') }})</code></p>
-      <p class="muted">Try <code>SELECT * FROM alerts;</code> to see current issues. For an overstay, <code>visit_id</code> links to the visit. For a missed visit, <code>elapsed_seconds</code> excludes configured sleep hours. Fields that don’t apply are <code>NULL</code>.</p>
+      <p><code>uptime({{ uptime_columns|join(', ') }})</code></p>
+      <p class="muted">Camera uptime uses retained uploads and the current offline timeout. Times are in UTC. Try <code>SELECT * FROM uptime WHERE state = 'offline' ORDER BY start_at DESC;</code></p>
+      <p class="muted">Try <code>SELECT * FROM alerts;</code> to see current issues. Each <code>alert_id</code> identifies a row within this query. For an overstay, <code>visit_id</code> links to the visit. For a missed visit, <code>elapsed_seconds</code> excludes configured sleep hours. Fields that don’t apply are <code>NULL</code>.</p>
       <form id="query-form" method="post" action="/api/visits/query.csv">
         <div class="sql-editor">
           <pre id="sql-highlight" aria-hidden="true"></pre>

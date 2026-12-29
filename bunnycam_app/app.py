@@ -26,7 +26,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from fastapi.templating import Jinja2Templates
 from PIL import Image, UnidentifiedImageError
 from pydantic import BaseModel, ConfigDict, Field
-from visit_query import ALERT_COLUMNS, COLUMNS as VISIT_QUERY_COLUMNS, export_visits_csv, query_visits
+from visit_query import ALERT_COLUMNS, COLUMNS as VISIT_QUERY_COLUMNS, UPTIME_COLUMNS, export_visits_csv, query_visits
 from starlette.background import BackgroundTask
 
 from onnx_model import MAX_ONNX_BYTES, validate_onnx
@@ -437,6 +437,55 @@ def camera_status(settings: dict) -> list[dict]:
             "image_type": capture["image_type"] if capture else None,
         })
     return cards
+
+
+def camera_intervals(now, start=None):
+    """Reconstruct camera availability from retained uploads and the configured timeout."""
+    settings = get_settings()
+    timeout = timedelta(minutes=settings["camera_stale_minutes"])
+    with closing(connect_db()) as db:
+        db.execute("BEGIN")
+        for device in settings["camera_labels"]:
+            # The last upload before the chart window establishes the state at its edge.
+            since = start.isoformat() if start else ""
+            if start:
+                previous = db.execute(
+                    """SELECT received_at FROM captures WHERE device_id = ? AND received_at < ?
+                       ORDER BY received_at DESC LIMIT 1""", (device, since),
+                ).fetchone()
+                if previous:
+                    since = previous["received_at"]
+            rows = db.execute(
+                """SELECT received_at FROM captures WHERE device_id = ? AND received_at >= ?
+                   ORDER BY received_at""", (device, since),
+            )
+            online_start = expires = None
+            for row in rows:
+                try:
+                    received = datetime.fromisoformat(row["received_at"].replace("Z", "+00:00"))
+                except ValueError:
+                    continue
+                if received.tzinfo is None:
+                    received = received.replace(tzinfo=timezone.utc)
+                if received > now:
+                    break
+                if expires is None:
+                    online_start = received
+                elif received > expires:
+                    yield device, "online", online_start, expires
+                    yield device, "offline", expires, received
+                    online_start = received
+                expires = received + timeout
+            if expires is not None:
+                if online_start < now:
+                    yield device, "online", online_start, min(expires, now)
+                if expires < now:
+                    yield device, "offline", expires, now
+
+
+def uptime_rows():
+    for device, state, begin, end in camera_intervals(datetime.now(timezone.utc)):
+        yield device, state, begin.isoformat(), end.isoformat(), int((end - begin).total_seconds())
 
 
 # Look at the previous two analysed frames from this camera, including misses.
@@ -1686,9 +1735,19 @@ def views(request: Request):
 
 
 @app.get("/api/sighting-visits")
-def sighting_visits():
+def sighting_visits(include_uptime: bool = False):
     visits = sorted(iter_sighting_visits(days=30), key=lambda visit: visit["age_seconds"], reverse=True)
-    return {"visits": visits, "days": 30, "decay_seconds": 90}
+    result = {"visits": visits, "days": 30, "decay_seconds": 90}
+    if include_uptime:
+        now = datetime.now(timezone.utc)
+        start = now - timedelta(hours=24)
+        result["offline"] = [
+            {"device_id": device, "start_age": (now - max(begin, start)).total_seconds(),
+             "end_age": (now - end).total_seconds()}
+            for device, state, begin, end in camera_intervals(now, start)
+            if state == "offline" and end > start
+        ]
+    return result
 
 
 def iter_sighting_visits(days: int | None = None, *, active_only: bool = False):
@@ -1831,6 +1890,7 @@ def visit_records_page(request: Request):
             "cameras": settings["camera_labels"],
             "columns": VISIT_QUERY_COLUMNS,
             "alert_columns": ALERT_COLUMNS,
+            "uptime_columns": UPTIME_COLUMNS,
         },
     )
 
@@ -1913,7 +1973,7 @@ def delete_visit(visit_id: str):
 @app.post("/api/visits/query")
 def visit_sql(payload: VisitSqlInput):
     try:
-        return query_visits(iter_sighting_visits(), payload.sql, alert_rows())
+        return query_visits(iter_sighting_visits(), payload.sql, alert_rows(), uptime_rows())
     except (sqlite3.Error, OverflowError, UnicodeError) as exc:
         raise HTTPException(400, f"Query could not run: {exc}") from exc
 
@@ -1934,7 +1994,7 @@ async def visit_sql_csv(request: Request):
         raise HTTPException(422, "Enter one SELECT query up to 4000 characters.") from exc
 
     try:
-        path = await asyncio.to_thread(export_visits_csv, iter_sighting_visits(), sql, alert_rows())
+        path = await asyncio.to_thread(export_visits_csv, iter_sighting_visits(), sql, alert_rows(), uptime_rows())
     except (sqlite3.Error, OverflowError, UnicodeError) as exc:
         raise HTTPException(400, f"Query could not run: {exc}") from exc
     return FileResponse(

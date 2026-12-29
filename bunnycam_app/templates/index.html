@@ -257,6 +257,7 @@
       <div id="visit-actions" popover="manual" aria-label="Visit actions"></div>
       <p id="visit-delete-status" role="status"></p>
       <p class="meta chart-note" id="sightings-chart-note" aria-live="polite">Waiting for model detections.</p>
+      <p class="meta">Grey bands mark camera downtime. Darker grey means multiple cameras were offline.</p>
       <p class="meta">A visit starts when the same rabbit is detected in two of three analyzed frames at the same box within 90 seconds. Duration runs from the first to the last detection. Weak or missed detections can keep a visit open while confidence decays.</p>
     </section>
 
@@ -305,6 +306,7 @@
       drawSightingsChart();
     });
     let sightingVisits = [];
+    let offlinePeriods = [];
     let sightingsLoadFailed = false;
     let sightingsRequest = 0;
     const visitActions = document.querySelector('#visit-actions');
@@ -381,8 +383,18 @@
       plottedVisits = [];
       const plot={left:66,right:width-30,top:18,bottom:height-50};
       const plotWidth=plot.right-plot.left,plotHeight=plot.bottom-plot.top;
+      const windowSeconds = xAxisLimitHours * 3600;
+      const xAtAge = seconds => plot.left + plotWidth * (invertSightingsX.checked
+        ? 1 - seconds / windowSeconds : seconds / windowSeconds);
+      sightingCtx.fillStyle = 'rgba(128, 128, 128, 0.26)';
+      for (const period of offlinePeriods) {
+        if (period.end_age >= windowSeconds) continue;
+        const start = xAtAge(Math.min(period.start_age, windowSeconds));
+        const end = xAtAge(period.end_age);
+        sightingCtx.fillRect(Math.min(start, end), plot.top, Math.abs(end - start), plotHeight);
+      }
       const visits = sightingVisits;
-      const visibleVisits = visits.filter(visit=>visit.age_seconds<=xAxisLimitHours*3600);
+      const visibleVisits = visits.filter(visit=>visit.age_seconds<=windowSeconds);
       const maxDuration = visibleVisits.reduce((longest, visit) => Math.max(longest, visit.duration_seconds), 0);
       const maxMinutes=Math.max(5,Math.ceil(maxDuration/60/5)*5);
       sightingCtx.font='12px system-ui,sans-serif';sightingCtx.lineWidth=1;
@@ -404,8 +416,7 @@
         visibleVisits.forEach(visit=>{
           const border = rabbitBorders[visit.rabbit_id];
           if (!border) return;
-          const elapsed=visit.age_seconds/(xAxisLimitHours*3600);
-          const x=plot.left+plotWidth*(invertSightingsX.checked ? 1-elapsed : elapsed);
+          const x = xAtAge(visit.age_seconds);
           const y=plot.bottom-plotHeight*Math.min(visit.duration_seconds/60,maxMinutes)/maxMinutes;
           plottedVisits.push({visit, x, y});
           if (iconStyle.value === 'classic') {
@@ -441,11 +452,12 @@
     async function refreshSightings() {
       const request = ++sightingsRequest;
       try {
-        const response = await fetch('/api/sighting-visits', {cache:'no-store'});
+        const response = await fetch('/api/sighting-visits?include_uptime=true', {cache:'no-store'});
         if (!response.ok) throw new Error('Could not load sightings');
         const data = await response.json();
         if (request !== sightingsRequest) return;
         sightingVisits = data.visits || [];
+        offlinePeriods = data.offline || [];
         sightingsLoadFailed = false;
       } catch (_) {
         if (request !== sightingsRequest) return;

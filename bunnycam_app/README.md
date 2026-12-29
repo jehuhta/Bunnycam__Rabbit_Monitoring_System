@@ -7,7 +7,7 @@ The Raspberry Pi receives JPEGs from both cameras, stores frames and labels, and
 | Dashboard | Check camera freshness, each rabbit’s last sighting, and visits over the past 4, 8, 12, or 24 hours. |
 | Annotations | Filter by camera, date, recurring hours, or confidence. Review the balance of Dippi, Aune, and empty frames before training. |
 | Views | Build a dashboard of visit counts, durations, and time between visits. |
-| Visit records | Log or correct visits, query visits and current alerts, and export CSV results. |
+| Visit records | Log or correct visits, query visits, alerts and camera uptime, and export CSV results. |
 | Alerts | Check overdue rabbits, active overstays, and camera or detector problems. Open the relevant frames for review. |
 | Settings | Assign models, adjust preview colors, check USB space, and configure sleep hours, phone alerts, and image retention. |
 
@@ -32,6 +32,17 @@ ORDER BY elapsed_seconds DESC;
 For `missed_visit`, the timer starts at the last sighting and excludes configured sleep hours. For `overstay`, it measures the observed visit duration. For `camera_offline`, it measures time since the last upload. The `observed_at` column gives the corresponding sighting, visit start or upload time. Fields without a relevant value are NULL.
 
 Join active overstays to their visits using `visit_id`.
+
+## Camera uptime
+
+The dashboard shades periods when a camera stopped uploading. Overlapping outages appear darker. The read-only `uptime` table in **Visit records** lists each camera’s online and offline intervals in UTC. It uses retained uploads and the current camera timeout, so changing the timeout or deleting frames can change the history. The first retained upload starts the timeline. An ongoing interval ends at the query time.
+
+```sql
+SELECT device_id, SUM(duration_seconds) AS offline_seconds
+FROM uptime
+WHERE state = 'offline'
+GROUP BY device_id;
+```
 
 ## Phone alerts
 
