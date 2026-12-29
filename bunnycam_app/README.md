@@ -48,6 +48,8 @@ GROUP BY device_id;
 
 The [ntfy service](deploy/bunnycam-ntfy.service) checks the dashboard’s alert timers every 10 seconds. With automatic alerts enabled, it sends one missed-visit alert per overdue period. The timer excludes configured rabbit sleep hours for the last box visited. A new sighting that brings the rabbit back within range triggers one return update. A return confirms a visit to the box, so eating still needs visual confirmation.
 
+Each camera sends one offline alert when its last upload exceeds the configured timeout, then one recovery update when uploads resume. Cameras that have never uploaded stay quiet. In **Phone notification tests**, choose a box and select **Offline** or **Back online** under **Camera tests**. Tests use the saved priorities and leave the automatic alert state alone.
+
 1. Start the ntfy service on the Pi using the [service instructions below](#raspberry-pi-services).
 2. In **Settings → Phone notification tests → Show ntfy topic**, copy the topic. Subscribe each phone to it in the ntfy app using `ntfy.sh`. Keep the topic private because anyone with its name can read and post messages.
 3. In **Settings → Phone alerts**, choose priorities and save. Use the test buttons to check delivery. The overstay button sends a test, while active overstays appear on **Alerts**.
@@ -55,8 +57,8 @@ The [ntfy service](deploy/bunnycam-ntfy.service) checks the dashboard’s alert 
 
 | Notification | Default priority |
 | --- | --- |
-| Missed-visit alert and alert tests | Max |
-| Return update and return test | High |
+| Missed-visit and camera offline alerts, including tests | Max |
+| Rabbit return and camera recovery updates, including tests | High |
 | Name reply | Default |
 
 Send **Aune** or **Dippi** as the entire message in the topic. Capitalization doesn’t matter. Bunnycam replies with the time since the last sighting, the time counted toward the alert, and the last visit’s duration. Name replies work even when the rabbit is within range or automatic alerts are disabled.

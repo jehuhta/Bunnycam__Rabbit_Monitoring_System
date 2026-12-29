@@ -683,7 +683,7 @@ def dashboard(request: Request):
 
 
 class NotificationTest(BaseModel):
-    kind: Literal["absence", "overstay", "return"]
+    kind: Literal["absence", "overstay", "return", "camera_offline", "camera_online"]
     rabbit: Literal["aune", "dippi"]
     device: str
 
@@ -715,6 +715,8 @@ def test_notification(payload: NotificationTest):
     wait = notification_retry_after("test")
     if wait:
         raise HTTPException(429, f"Wait {wait}s before sending another test.", headers={"Retry-After": str(wait)})
+    if payload.kind in ("camera_offline", "camera_online"):
+        return notify_camera(settings, payload.device, online=payload.kind == "camera_online", test=True)
     rabbit = payload.rabbit.capitalize()
     if payload.kind == "return":
         return send_notification(settings, f"{rabbit} is back at the box.", test=True, recovered=True)
@@ -768,14 +770,34 @@ def notify_missed_visit(settings: dict, rabbit: dict) -> dict:
     return {"sent": True, "message": message, **send_notification(settings, message, test=False)}
 
 
+def notify_camera(settings: dict, device: str, *, online: bool, test: bool = False) -> dict:
+    label = settings["camera_labels"][device]
+    if online:
+        message = f"{label} camera is back online. Uploads have resumed."
+    else:
+        minutes = settings["camera_stale_minutes"]
+        message = f"{label} camera is offline. No uploads for over {minutes} min."
+    return send_notification(settings, message, test=test, recovered=online, camera=True)
+
+
 def send_notification(
-    settings: dict, message: str, *, test: bool, reply: bool = False, recovered: bool = False
+    settings: dict, message: str, *, test: bool, reply: bool = False, recovered: bool = False,
+    camera: bool = False,
 ) -> dict:
     topic = settings["ntfy_topic"]
     if not re.fullmatch(r"bunnycam-[0-9a-f]{32}", topic):
         raise HTTPException(500, "Invalid notification topic.")
     headers = {"Content-Type": "text/plain; charset=utf-8"}
-    if recovered:
+    if camera:
+        headers.update({
+            "Title": "Bunnycam camera test" if test else "Bunnycam camera",
+            "Tags": "camera,green_heart" if recovered else "camera,warning",
+            "Priority": str(settings["return_priority" if recovered else "alert_priority"]),
+            "Click": "https://bunnycam.org/" if recovered else "https://bunnycam.org/alerts",
+        })
+        if test:
+            message = f"TEST: {message}"
+    elif recovered:
         headers.update({
             "Title": "Bunnycam return test" if test else "Bunnycam update",
             "Tags": "rabbit,green_heart",

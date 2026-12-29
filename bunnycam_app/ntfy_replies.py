@@ -1,4 +1,4 @@
-"""Reply to exact rabbit names on the configured Bunnycam topic."""
+"""Monitor rabbits and cameras and reply to rabbit names on the Bunnycam topic."""
 import json
 import logging
 import re
@@ -9,7 +9,8 @@ from threading import Thread
 from urllib.request import urlopen
 
 from app import (
-    RABBIT_IDS, connect_db, get_settings, notification_retry_after, notify_missed_visit, rabbit_status,
+    RABBIT_IDS, camera_status, connect_db, get_settings, notification_retry_after, notify_camera,
+    notify_missed_visit, rabbit_status,
     rabbit_visit_summary, send_notification,
 )
 
@@ -22,6 +23,30 @@ def handle_event(event, settings):
         send_notification(get_settings(), rabbit_visit_summary(name), test=False, reply=True)
 
 
+def check_cameras(db, settings):
+    for camera in camera_status(settings):
+        device = camera["device_id"]
+        state = camera["state"]
+        if state == "unknown":
+            continue
+        key = f"notified_alert:camera:{device}"
+        notified = db.execute("SELECT 1 FROM app_settings WHERE setting_key = ?", (key,)).fetchone()
+        offline = state == "offline"
+        if offline == bool(notified):
+            continue
+        try:
+            notify_camera(settings, device, online=state == "online")
+        except Exception as exc:
+            # Retry on the next poll and let the other cameras and rabbits proceed.
+            logging.warning("Camera notification failed (%s)", type(exc).__name__)
+            continue
+        if offline:
+            db.execute("INSERT INTO app_settings VALUES (?, 'true')", (key,))
+        else:
+            db.execute("DELETE FROM app_settings WHERE setting_key = ?", (key,))
+        db.commit()
+
+
 def check_alerts():
     settings = get_settings()
     with closing(connect_db()) as db:
@@ -29,6 +54,7 @@ def check_alerts():
             db.execute("DELETE FROM app_settings WHERE setting_key GLOB 'notified_alert:*'")
             db.commit()
             return
+        check_cameras(db, settings)
         for rabbit in rabbit_status(settings):
             key = "notified_alert:" + rabbit["rabbit_id"]
             row = db.execute("SELECT setting_value FROM app_settings WHERE setting_key = ?", (key,)).fetchone()

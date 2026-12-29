@@ -58,3 +58,6 @@ jobs:
       - name: Wi-Fi privacy · Allow camera uploads only
         if: ${{ !cancelled() }}
         run: python -m pytest tests/test_lan_access.py
+      - name: Phone alerts · Camera outages and recovery
+        if: ${{ !cancelled() }}
+        run: python -m pytest tests/test_notifications.py
