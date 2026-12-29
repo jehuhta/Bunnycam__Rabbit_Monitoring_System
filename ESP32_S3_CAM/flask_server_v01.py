@@ -5,6 +5,9 @@ import os, time
 
 app = Flask(__name__)
 
+# This capture server writes JPEGs directly to USB. Filenames use the
+# device ID and local time rounded to seconds, so two uploads from the
+# same device within one second share a path.
 IR_DIR = "/media/jessurpi/ESD-USB/Bunnycam"
 os.makedirs(IR_DIR, exist_ok=True)
 

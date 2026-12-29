@@ -28,6 +28,8 @@ def main():
             selectors.extend(shlex.split(line.strip())[4:])
     if not selectors:
         raise SystemExit("No pytest selectors found in the workflow.")
+    # Compare collected test IDs with multiplicity so overlapping selectors
+    # show up as duplicates, including individual parameterized cases.
     expected = Counter(collect(["tests"]))
     selected = Counter(collect(selectors))
     missing = expected - selected

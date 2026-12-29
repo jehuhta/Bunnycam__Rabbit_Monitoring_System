@@ -23,6 +23,8 @@ def valid_model_filename(name: object) -> bool:
 def approved_checkpoint(name: str | None, model_dir: Path | None = None) -> Path | None:
     if not valid_model_filename(name):
         return None
+    # Validated ONNX files run from the upload directory. A PyTorch checkpoint
+    # must be installed separately in the Pi’s approval directory.
     if name.lower().endswith(".onnx"):
         if model_dir is None:
             return None
@@ -36,6 +38,8 @@ def approved_checkpoint(name: str | None, model_dir: Path | None = None) -> Path
 
 
 def model_assignments(db: sqlite3.Connection) -> tuple[str | None, dict[str, str | None]]:
+    # A missing camera entry inherits the default. An explicit null pauses
+    # detection on that camera even when a default model is active.
     default = None
     cameras = {}
     for key, value in db.execute(

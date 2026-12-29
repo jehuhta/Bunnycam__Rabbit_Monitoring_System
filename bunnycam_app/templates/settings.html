@@ -378,6 +378,8 @@
     const modelFile = document.querySelector('#model-file');
     const modelMessage = document.querySelector('#model-message');
     modelSelectors.forEach(select => {
+      // Each camera saves its selection immediately. Keep the last accepted
+      // value so a failed request can restore the displayed choice.
       let previous = select.value;
       select.addEventListener('change', async () => {
         select.disabled = true;

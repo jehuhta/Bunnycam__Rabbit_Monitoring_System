@@ -37,6 +37,8 @@ def latest_frames():
                AND review_state != 'discard' ORDER BY received_at DESC, id DESC""",
             (cutoff,),
         )
+        # Process only the newest eligible frame per camera. After a slowdown,
+        # the worker can resume live detection without replaying a backlog.
         newest = {}
         for device, capture_id, filename in rows:
             checkpoint = approved_checkpoint(assignments.get(device, default), DATA / "models")
@@ -63,6 +65,7 @@ def main():
     failures = {}
     while True:
         frames, sighting_threshold = latest_frames()
+        # A model switch invalidates the last result even if the image is unchanged.
         for device in tuple(processed):
             frame = frames.get(device)
             if frame is None or processed[device]["model"] != frame[2].name:
@@ -90,6 +93,8 @@ def main():
                         )
                     ]
                     height, width = result.orig_shape
+                # Keep the best score per rabbit down to the diagnostic floor for review.
+                # Only boxes above the configured sighting threshold enter visit tracking.
                 scores = {}
                 for candidate in candidates:
                     rabbit = candidate["rabbit"]
@@ -111,6 +116,8 @@ def main():
                 )
                 with urlopen(request, timeout=5):
                     pass
+                # Mark the frame complete only after the API accepts the results.
+                # A failed request leaves it eligible for another attempt.
                 processed[device] = {
                     "capture_id": capture_id, "model": checkpoint.name,
                     "width": width, "height": height, "boxes": detections,
@@ -120,6 +127,7 @@ def main():
             except Exception:
                 failures[checkpoint] = time.monotonic() + 10
                 logging.exception("Could not analyze %s on %s with %s", capture_id, device, checkpoint.name)
+        # Replace the heartbeat atomically so the dashboard always reads complete JSON.
         temp = HEARTBEAT.with_suffix(".tmp")
         temp.write_text(json.dumps({"active": bool(processed), "updated": time.time(), "frames": processed}))
         temp.replace(HEARTBEAT)

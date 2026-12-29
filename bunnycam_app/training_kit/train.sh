@@ -13,6 +13,7 @@ if (( $# == 1 )); then
 fi
 
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
+# Check the selected kit before asking to replace files or installing packages.
 python3 train.py --check-config "${refresh[@]}"
 echo
 if (( ${#refresh[@]} )); then

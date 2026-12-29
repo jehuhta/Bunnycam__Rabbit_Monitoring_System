@@ -126,6 +126,8 @@
       canvas.height = image.naturalHeight;
       draw();
     }
+    // Model boxes use normalized corners. Saved YOLO labels use a normalized
+    // center and size. Both scale to the image’s natural pixel dimensions here.
     function draw() {
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       if (modelToggle.checked && !hideModelWhileEditing) {
@@ -162,6 +164,8 @@
         ctx.setLineDash([10, 7]); ctx.strokeRect(x1,y1,x2-x1,y2-y1); ctx.setLineDash([]);
       }
     }
+    // Convert the pointer from displayed CSS pixels to fractions of the image.
+    // Clamping keeps a drag that ends outside the canvas inside the frame.
     function point(event) {
       const rect = canvas.getBoundingClientRect();
       return {x:Math.min(1,Math.max(0,(event.clientX - rect.left) / rect.width)), y:Math.min(1,Math.max(0,(event.clientY - rect.top) / rect.height))};
@@ -259,6 +263,8 @@
         : pending.length ? `Saving ${pending.length} frame${pending.length === 1 ? '' : 's'}…` : 'All changes saved.';
     }
 
+    // Drain in order so a later edit cannot be overwritten by an earlier save.
+    // Leave a failed job at the front for retry.
     function flushWrites() {
       if (draining) return draining;
       failed = false;
@@ -288,6 +294,8 @@
       return draining;
     }
 
+    // Store a snapshot in this tab before advancing. The editor can move on
+    // while the network request runs, and a reload can recover pending jobs.
     function queueReview(action) {
       const job = {id:current.id, action, boxes:boxes.map(box => ({...box}))};
       const nextPending = [...pending, job];
@@ -325,6 +333,7 @@
         const response = await fetch(endpoint, {signal:AbortSignal.timeout(15000)});
         if (!response.ok) throw new Error('Could not load the next frame.');
         ({frames} = await response.json());
+        // Reapply local edits to the new batch while queued writes catch up.
         for (const job of reviewed.values()) rememberReview(job);
       }
       const frame = frames[frameId(url)];

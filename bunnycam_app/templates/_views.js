@@ -510,6 +510,8 @@
       });
     }
 
+    // Track the latest end per rabbit across boxes. Overlapping visits have
+    // a zero gap and cannot move that rabbit’s previous end backward.
     function withVisitGaps(rows) {
       const previousEnds = new Map();
       return [...rows].sort((a, b) => Date.parse(a.start_at) - Date.parse(b.start_at)).map(visit => {
@@ -774,6 +776,8 @@
         else {
           const month = new Date(now);
           const day = month.getUTCDate();
+          // Move to the first before changing months so dates like March 31
+          // can be clamped to the last day of the target month.
           month.setUTCDate(1);
           month.setUTCMonth(month.getUTCMonth() - amount);
           const lastDay = new Date(month);
@@ -803,6 +807,8 @@
     }
 
     function lineChart(result, series, metric, window, showDots, invertX) {
+      // Build a shared axis for all rabbits, including empty periods.
+      // Short ranges use elapsed hours. Longer ranges use local calendar days.
       const periods = [];
       let keyFor;
       if (window.hourly) {
@@ -863,6 +869,7 @@
         const group = draw('g', {'data-rabbit':rabbit});
         let previous = null;
         values.forEach((value, index) => {
+          // Break the line when a metric has no value for this period.
           if (value === null) {
             previous = null;
             return;
@@ -903,6 +910,7 @@
       plot.setAttribute('aria-label', 'Time before now versus ' + label.toLowerCase());
       const lookback = timeframe.now - timeframe.start;
       for (const visit of points) {
+        // Each point links to the first frame for review. Manual visits have no frame.
         if (!visit.start_capture_id) continue;
         const dot = element('a');
         dot.dataset.rabbit = visit.rabbit_id;
@@ -946,6 +954,8 @@
         status.textContent = 'Check that date and duration ranges are valid and in order.';
         return;
       }
+      // Apply rabbit, box, clock and duration filters before measuring gaps.
+      // Apply dates afterward so the first visible visit can use an earlier visit.
       const matching = withVisitGaps(filterVisits(filter));
       const pageRows = matching.filter(visit => inDates(visit, filter.from, filter.through));
       status.textContent = [message, `${pageRows.length} matching visits`, cards.length ? '' : 'Add a card to get started.'].filter(Boolean).join(' · ');

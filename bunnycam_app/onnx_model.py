@@ -17,6 +17,8 @@ def validate_onnx(path):
     if any(item.domain not in ("", "ai.onnx") for item in model.opset_import):
         raise ValueError("Custom ONNX operators are unsupported.")
 
+    # Walk nested protobuf fields so the check also sees tensors inside
+    # operator attributes. The Pi needs all weights in the uploaded file.
     def inspect(message):
         if isinstance(message, onnx.TensorProto) and (
             message.external_data or message.data_location == onnx.TensorProto.EXTERNAL
@@ -47,6 +49,7 @@ def validate_onnx(path):
     expected = END_TO_END_SHAPE if end_to_end else OUTPUT_SHAPE
     if len(outputs) != 1 or shape(outputs[0]) != expected:
         raise ValueError("Unsupported detection output layout.")
+    # The detector indexes LABELS directly, so class order matters as much as names.
     names = metadata.get("names", "")
     labels = ast.literal_eval(names) if len(names) <= 128 and names else {}
     if not isinstance(labels, dict) or set(labels) != {0, 1} or tuple(

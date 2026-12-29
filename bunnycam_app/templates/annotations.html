@@ -331,6 +331,8 @@
       const from = rangeFields.daily_from.value;
       const through = rangeFields.daily_through.value;
       const start = from ? timeMinutes(from) : 0;
+      // The final minute is inclusive. Use an exclusive endpoint for the band
+      // width and split overnight selections across the two ends of the track.
       const stop = through ? timeMinutes(through) + 1 : dayMinutes;
       const overnight = start >= stop;
       const segments = overnight ? [[start, 1440], [0, stop]] : [[start, stop]];

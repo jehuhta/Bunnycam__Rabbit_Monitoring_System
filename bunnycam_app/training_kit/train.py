@@ -51,6 +51,8 @@ def refresh_dataset(source: Path) -> None:
         read_config(stage)
         check_dataset(stage)
 
+        # Validate the staged copy before moving any live data. Track both sets
+        # of renames so a partial refresh can restore the previous kit.
         backed_up = []
         installed = []
         try:
@@ -109,6 +111,8 @@ def train(config: dict) -> None:
         subprocess.run([sys.executable, "-m", "pip", "freeze"], stdout=packages, check=False)
     print(f"\nCandidate checkpoint: {candidate}")
     print(f"Training and validation results: {run}")
+    # The Pi expects one fixed-size image per inference, independent of the
+    # training image size. Its detector handles suppression for raw outputs.
     exported = YOLO(str(candidate)).export(
         format="onnx", imgsz=640, batch=1, dynamic=False, simplify=False, nms=False, opset=17,
     )

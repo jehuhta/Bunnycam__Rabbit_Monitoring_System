@@ -32,6 +32,8 @@ def check_cameras(db, settings):
         key = f"notified_alert:camera:{device}"
         notified = db.execute("SELECT 1 FROM app_settings WHERE setting_key = ?", (key,)).fetchone()
         offline = state == "offline"
+        # The stored flag means an offline alert was sent. Notify only when the
+        # camera changes state, including across worker restarts.
         if offline == bool(notified):
             continue
         try:
@@ -68,6 +70,8 @@ def check_alerts():
                 continue
             last_seen = datetime.fromisoformat(rabbit["last_seen_at"]).replace(tzinfo=timezone.utc)
             previous = datetime.fromisoformat(json.loads(row[0])).replace(tzinfo=timezone.utc)
+            # A settings change can clear an overdue state. Require a newer sighting
+            # before telling the owner that the rabbit returned.
             if last_seen <= previous:
                 continue
             send_notification(

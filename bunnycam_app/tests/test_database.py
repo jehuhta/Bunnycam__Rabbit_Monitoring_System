@@ -132,8 +132,9 @@ def test_query_snapshot_primary_keys(web):
 ])
 def test_query_and_csv_reject_unsafe_sql(server, sql):
     """Blocked in preview and CSV"""
-    preview = httpx.post(f"{server}/api/visits/query", json={"sql": sql})
-    export = httpx.post(f"{server}/api/visits/query.csv", data={"sql": sql})
+    with httpx.Client(base_url=server, trust_env=False) as client:
+        preview = client.post("/api/visits/query", json={"sql": sql})
+        export = client.post("/api/visits/query.csv", data={"sql": sql})
     for response in (preview, export):
         assert response.status_code == 400
         assert response.json()["detail"].startswith("Query could not run:")
@@ -149,14 +150,15 @@ def test_query_and_csv_allow_read_only_reports(web, server, jpeg):
     try:
         sql = """WITH totals AS (SELECT device_id, SUM(duration_seconds) AS seconds FROM visits GROUP BY device_id)
                  SELECT device_id, seconds FROM totals"""
-        preview = httpx.post(f"{server}/api/visits/query", json={"sql": sql})
-        assert preview.json()["rows"] == [["bunnycam-cam-1", 30]]
-        export = httpx.post(f"{server}/api/visits/query.csv", data={"sql": sql})
-        assert export.text.splitlines() == ["device_id,seconds", "bunnycam-cam-1,30"]
-        for table in QUERY_KEYS:
-            result = httpx.post(f"{server}/api/visits/query", json={"sql": f"SELECT * FROM {table}"})
-            assert result.status_code == 200
-            assert set(QUERY_KEYS[table]) <= set(result.json()["columns"])
+        with httpx.Client(base_url=server, trust_env=False) as client:
+            preview = client.post("/api/visits/query", json={"sql": sql})
+            assert preview.json()["rows"] == [["bunnycam-cam-1", 30]]
+            export = client.post("/api/visits/query.csv", data={"sql": sql})
+            assert export.text.splitlines() == ["device_id,seconds", "bunnycam-cam-1,30"]
+            for table in QUERY_KEYS:
+                result = client.post("/api/visits/query", json={"sql": f"SELECT * FROM {table}"})
+                assert result.status_code == 200
+                assert set(QUERY_KEYS[table]) <= set(result.json()["columns"])
     finally:
         with closing(web.connect_db()) as db, db:
             db.execute("DELETE FROM visit_records WHERE visit_id = ?", (visit["visit_id"],))

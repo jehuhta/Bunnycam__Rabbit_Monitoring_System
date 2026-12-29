@@ -86,6 +86,8 @@ bool initCamera() {
   config.pixel_format = PIXFORMAT_JPEG;
   config.frame_size = FRAMESIZE_UXGA;
   config.jpeg_quality = 10;
+  // Keep the sensor running between uploads. The latest-frame mode lets
+  // the next capture use a recent JPEG after a slow network request.
   config.fb_count = 2;
   config.fb_location = CAMERA_FB_IN_PSRAM;
   config.grab_mode = CAMERA_GRAB_LATEST;
@@ -206,6 +208,8 @@ void captureAndSend(const char *imageType) {
   }
 
   Serial.printf("Captured %ux%u, %u bytes\n", frame->width, frame->height, frame->len);
+  // The camera driver owns the buffer. Return it after the synchronous POST
+  // even if the connection or upload failed.
   sendImage(frame, imageType);
   esp_camera_fb_return(frame);
 }
@@ -296,5 +300,6 @@ void setup() {
 
 void loop() {
   captureAndSend("sample");
+  // The interval starts after the upload, so network delays extend the cadence.
   delay(CAPTURE_INTERVAL_MS);
 }

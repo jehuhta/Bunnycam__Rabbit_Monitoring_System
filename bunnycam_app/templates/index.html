@@ -384,6 +384,8 @@
       const plot={left:66,right:width-30,top:18,bottom:height-50};
       const plotWidth=plot.right-plot.left,plotHeight=plot.bottom-plot.top;
       const windowSeconds = xAxisLimitHours * 3600;
+      // The API reports seconds ago. Use the same axis for visit markers and
+      // offline bands so reversing the timeline moves both together.
       const xAtAge = seconds => plot.left + plotWidth * (invertSightingsX.checked
         ? 1 - seconds / windowSeconds : seconds / windowSeconds);
       sightingCtx.fillStyle = 'rgba(128, 128, 128, 0.26)';
@@ -418,6 +420,7 @@
           if (!border) return;
           const x = xAtAge(visit.age_seconds);
           const y=plot.bottom-plotHeight*Math.min(visit.duration_seconds/60,maxMinutes)/maxMinutes;
+          // Keep the drawn coordinates for pointer hit testing after the canvas redraw.
           plottedVisits.push({visit, x, y});
           if (iconStyle.value === 'classic') {
             const art = classicRabbits[visit.rabbit_id];
@@ -694,6 +697,8 @@
           const frame = data.pilot_frames?.[camera.device_id];
           card.querySelector('[data-camera-model-name]').textContent = frame?.model
             ? ` · ${frame.model.replace(/\.pt$/i, '')}` : '';
+          // Uploads and inference finish independently. Match the confidence to the
+          // latest capture and the overlay to the image that actually finished loading.
           const matchingFrame = frame?.capture_id === camera.latest_id ? frame : null;
           renderConfidence(card.querySelector('[data-camera-confidence]'), matchingFrame, pilotActive);
           const render = () => renderPilotOverlay(overlay,

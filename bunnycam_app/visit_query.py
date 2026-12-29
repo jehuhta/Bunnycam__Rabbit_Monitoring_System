@@ -65,6 +65,8 @@ def visit_cursor(visits, statement, seconds, alerts=(), uptime=()):
             )
             db.executemany("INSERT INTO uptime VALUES (?, ?, ?, ?, ?)", uptime)
             db.commit()
+            # Populate the snapshot before enabling read-only mode. Apply the
+            # authorizer and time limit only to the caller’s statement.
             db.execute("PRAGMA query_only = ON")
             db.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, 16384)
             db.setlimit(sqlite3.SQLITE_LIMIT_COLUMN, 80)
@@ -99,6 +101,7 @@ def json_value(value):
 
 def query_visits(visits, statement, alerts=(), uptime=()):
     with visit_cursor(visits, statement, seconds=3, alerts=alerts, uptime=uptime) as cursor:
+        # Fetch one extra row to distinguish an exact fit from a truncated preview.
         records = cursor.fetchmany(PREVIEW_ROWS + 1)
         return {
             "columns": [column[0] for column in cursor.description],
@@ -109,6 +112,7 @@ def query_visits(visits, statement, alerts=(), uptime=()):
 
 def csv_value(value):
     value = json_value(value)
+    # Prefix formula-like text so spreadsheet programs display it as a literal.
     if isinstance(value, str) and value.lstrip().startswith(("=", "+", "-", "@")):
         return "'" + value
     return value

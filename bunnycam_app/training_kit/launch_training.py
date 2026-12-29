@@ -27,6 +27,8 @@ def run(*arguments: str) -> None:
 
 def check_environment_path(environment: Path) -> None:
     try:
+        # Check the directory itself because cleanup may later remove the entire
+        # environment. Windows junctions and symlinks are reparse points.
         path_info = environment.lstat()
     except FileNotFoundError:
         return

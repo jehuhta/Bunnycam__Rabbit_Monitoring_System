@@ -14,10 +14,14 @@ def web(tmp_path_factory):
     with pytest.MonkeyPatch.context() as env:
         data_dir = tmp_path_factory.mktemp("bunnycam")
         env.setenv("BUNNYCAM_DATA_DIR", str(data_dir))
+        # The detector heartbeat normally lives in the user's runtime directory.
+        env.setenv("XDG_RUNTIME_DIR", str(data_dir))
         import app
 
         if app.DATA_DIR != data_dir:
             pytest.fail("Bunnycam was already imported with a different data directory")
+        if app.PILOT_HEARTBEAT.parent != data_dir:
+            pytest.fail("Bunnycam is using a heartbeat outside the test directory")
         yield app
 
 

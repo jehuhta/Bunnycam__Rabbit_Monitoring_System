@@ -151,6 +151,8 @@ def connect_db(*, check_same_thread=True) -> sqlite3.Connection:
     return db
 
 
+# Hold the write lock from selection through deletion so a concurrent review
+# cannot mark a frame for keeping while cleanup removes its image.
 def prune_expired_captures() -> int:
     with closing(connect_db()) as db:
         db.execute("BEGIN IMMEDIATE")
@@ -172,6 +174,7 @@ def prune_expired_captures() -> int:
 
 
 def delete_capture_files(db: sqlite3.Connection, captures: list[sqlite3.Row]) -> int:
+    # Keep database rows for files we could not remove so cleanup can retry later.
     removed_ids = []
     for row in captures:
         filename = row["filename"]
@@ -356,6 +359,8 @@ def get_settings() -> dict:
     profiles = {}
     for device in labels:
         stored_profile = values.get(f"camera_profile:{device}", {})
+        # Older camera profiles stored visit thresholds in whole minutes.
+        # Convert on read so the dashboard and alerts always receive seconds.
         if "brief_visit_minutes" in stored_profile:
             stored_profile = dict(stored_profile)
             stored_profile["brief_visit_seconds"] = int(stored_profile.pop("brief_visit_minutes")) * 60
@@ -505,8 +510,8 @@ def uptime_rows():
         yield device, state, begin.isoformat(), end.isoformat(), int((end - begin).total_seconds())
 
 
-# Look at the previous two analysed frames from this camera, including misses.
-# The current detection and a matching earlier one must be at most 90 seconds apart.
+# Match the current detection against the previous two analyzed frames from
+# this camera. An empty analysis uses up a slot. A skipped upload does not.
 VISIT_WINDOW_SECONDS = 90
 PREVIOUS_SIGHTING = f"""(
     SELECT previous.id
@@ -561,6 +566,8 @@ def rabbit_status(settings: dict) -> list[dict]:
         if sighting:
             seen_at = sighting["last_seen"]
             age_seconds = max(0, int((now - seen_at).total_seconds()))
+        # The dashboard shows elapsed time. Only the alert clock pauses during
+        # quiet hours for the camera that last saw this rabbit.
         threshold_age = age_seconds
         device_id = sighting["device_id"] if sighting else None
         camera = settings["camera_profiles"].get(device_id, {})
@@ -601,6 +608,8 @@ def elapsed_outside_sleep(seen_at: datetime, now: datetime, sleep_start: str, sl
     start_utc = seen_at.astimezone(timezone.utc)
     end_utc = now.astimezone(timezone.utc)
     paused_seconds = 0.0
+    # An overnight quiet period may have started the day before the sighting.
+    # Build each interval in local time and measure its overlap in UTC across DST changes.
     day = seen_at.astimezone(local_tz).date() - timedelta(days=1)
     last_day = now.astimezone(local_tz).date()
     while day <= last_day:
@@ -852,6 +861,7 @@ def current_alerts():
             duration = visit["duration_seconds"]
             if not profile["overstay_enabled"] or duration < profile["overstay_visit_seconds"]:
                 continue
+            # Subtract the visit duration to measure time since its last confirmed frame.
             if visit["age_seconds"] - duration > settings["camera_stale_minutes"] * 60:
                 continue
             overstays.append(visit)
@@ -969,6 +979,7 @@ def capture_filter_conditions(
             params.append(filters[key])
     start, end = filters.get("daily_from"), filters.get("daily_through")
     clock = f"substr(capture_local_minute({capture_table}.received_at), 12, 5)"
+    # A daily range such as 22:00–06:00 covers both ends of each calendar day.
     if start and end and start > end:
         conditions.append(f"({clock} >= ? OR {clock} <= ?)")
         params.extend((start, end))
@@ -979,6 +990,8 @@ def capture_filter_conditions(
         if end:
             conditions.append(f"{clock} <= ?")
             params.append(end)
+    # Use the detector’s diagnostic scores so reviewers can find low-confidence
+    # frames that never qualified as sightings.
     score_conditions = []
     for rabbit in RABBIT_IDS:
         for bound, operator in (("min", ">="), ("max", "<=")):
@@ -1025,6 +1038,8 @@ def annotation_queue(
     zone = ZoneInfo(settings["timezone"])
     with closing(connect_db()) as db:
         db.create_function("capture_local_minute", 1, lambda value: local_capture_minute(value, zone), deterministic=True)
+        # Count every review state under the same filters so the tabs show their
+        # own totals even when the current page shows a single state.
         count_conditions, count_params = capture_filter_conditions(time_filters)
         if device:
             count_conditions.append("device_id = ?")
@@ -1052,6 +1067,8 @@ def annotation_queue(
             "SELECT capture_id, class_id, COUNT(*) AS count FROM annotations GROUP BY capture_id, class_id"
         ).fetchall():
             label_counts.setdefault(row["capture_id"], {0: 0, 1: 0})[row["class_id"]] = row["count"]
+        # An annotation set marks a reviewed frame. A set without boxes is a
+        # deliberate negative example, while a kept frame without a set needs review.
         stats_sql = """SELECT
                 COUNT(DISTINCT CASE WHEN a.capture_id IS NOT NULL THEN c.id END) AS reviewed_keep,
                 COUNT(DISTINCT CASE WHEN n.class_id = 0 THEN c.id END) AS aune_images,
@@ -1282,6 +1299,8 @@ def write_annotations(capture_id: str, cleaned: list[tuple]) -> dict:
         capture = db.execute("SELECT 1 FROM captures WHERE id = ?", (capture_id,)).fetchone()
         if capture is None:
             raise HTTPException(404, "Image not found")
+        # Each save replaces the full set of boxes. Even an empty save records
+        # the review so the exporter can distinguish it from an untouched frame.
         db.execute("DELETE FROM annotations WHERE capture_id = ?", (capture_id,))
         db.executemany(
             "INSERT INTO annotations (capture_id, class_id, x_center, y_center, box_width, box_height) "
@@ -1377,6 +1396,8 @@ def export_dataset(
         labels_by_capture.setdefault(row["capture_id"], []).append(
             f"{row['class_id']} {row['x_center']:.6f} {row['y_center']:.6f} {row['box_width']:.6f} {row['box_height']:.6f}"
         )
+    # Hash the capture ID to keep split assignments stable across exports.
+    # For small datasets, move one frame if either split would be empty.
     splits = {"train": [], "val": []}
     for capture in captures:
         split = "val" if hashlib.sha256(capture["id"].encode()).digest()[0] % 5 == 0 else "train"
@@ -1388,6 +1409,7 @@ def export_dataset(
 
     if kit and not any(labels_by_capture.values()):
         raise HTTPException(409, "Label at least one rabbit before creating a training kit")
+    # Swap one positive frame into training while preserving both split sizes.
     if kit and not any(labels_by_capture.get(frame["id"]) for frame in splits["train"]):
         positive = next(frame for frame in splits["val"] if labels_by_capture.get(frame["id"]))
         splits["val"].remove(positive)
@@ -1506,6 +1528,8 @@ async def upload_model(request: Request, filename: str = Query()):
             except Exception as exc:
                 raise HTTPException(422, "Use a fixed 640-pixel Bunnycam detection ONNX export with embedded weights.") from exc
         try:
+            # Publish the complete file in one step. A concurrent upload with the same
+            # name gets a conflict because a hard link cannot replace an existing target.
             os.link(temporary_path, target)
         except FileExistsError as exc:
             raise HTTPException(status_code=409, detail="A model with that name already exists") from exc
@@ -1812,10 +1836,14 @@ def iter_sighting_visits(days: int | None = None, *, active_only: bool = False, 
             (cutoff,),
         )
 
+        # Track each camera and rabbit independently. A pending sighting needs a
+        # second match before it can start a visit, backdated to the first frame.
         applied_records = set()
         active = {}
         pending = {}
 
+        # The first capture and rabbit identify the visit even as its duration
+        # grows. Look up any correction or deletion using that stable ID.
         def finish(key):
             visit = active.pop(key)
             local_start = visit["start"].astimezone(zone)
@@ -1889,7 +1917,11 @@ def iter_sighting_visits(days: int | None = None, *, active_only: bool = False, 
             elapsed = min(30, max(0, (observed - visit["last_frame"]).total_seconds()))
             visit["last_frame"] = observed
             threshold = row["threshold"]
+            # A weak score can slow the decay of an active visit. Use the threshold
+            # recorded with this frame so later settings changes preserve its meaning.
             evidence = min(1.0, (row["score"] or 0) / threshold) if threshold else 0
+            # Only a matched pair extends the recorded duration. An isolated hit
+            # can seed the next visit if the current one expires on this frame.
             if confirmed and row["previous_id"] is not None:
                 # Count a pending detection only once its partner confirms it.
                 extra = 1 if row["previous_id"] == visit["last_capture_id"] else 2
@@ -1906,12 +1938,16 @@ def iter_sighting_visits(days: int | None = None, *, active_only: bool = False, 
                     if finished is not None and not active_only:
                         yield finished
 
+        # These visits reached the end of the analyzed frames without an exit.
+        # The overstay check uses only this group and separately checks freshness.
         for key in tuple(active):
             finished = finish(key)
             if finished is not None:
                 yield finished
         if active_only:
             return
+        # Include manual visits and corrections whose original frames have expired.
+        # Skip records already applied to a detected visit above.
         for record in db.execute("SELECT * FROM visit_records WHERE hidden = 0 AND start_at >= ?", (cutoff,)):
             if record["visit_id"] not in applied_records:
                 result = record_visit(record)
@@ -1958,6 +1994,7 @@ def visit_values(payload: VisitInput):
             zone = ZoneInfo(settings["timezone"])
             local = started
             started = started.replace(tzinfo=zone)
+            # A clock change can skip local times. A UTC round trip exposes that gap.
             if started.astimezone(timezone.utc).astimezone(zone).replace(tzinfo=None) != local:
                 raise ValueError("Nonexistent local time")
         started = started.astimezone(timezone.utc)
@@ -2010,6 +2047,7 @@ def edit_visit(visit_id: str, payload: VisitInput):
 
 @app.delete("/api/visits/{visit_id}")
 def delete_visit(visit_id: str):
+    # Keep a hidden record so the next scan of the same frames respects the deletion.
     visit = current_visit(visit_id)
     with closing(connect_db()) as db, db:
         db.execute(
@@ -2089,6 +2127,8 @@ async def save_detections(capture_id: str, request: Request):
             raise HTTPException(422, "Invalid confidence diagnostics")
         diagnostics = {"scores": scores, "score_floor": floor, "sighting_threshold": threshold}
     overlay_boxes = []
+    # The overlay can show multiple boxes per rabbit. Visit tracking uses
+    # only the strongest detection for each rabbit in this frame.
     best: dict[str, float] = {}
     for detection in detections:
         if not isinstance(detection, dict):
@@ -2123,6 +2163,8 @@ def write_detections(capture_id, best, frame_size, overlay_boxes, diagnostics):
         capture = db.execute("SELECT received_at FROM captures WHERE id = ?", (capture_id,)).fetchone()
         if capture is None:
             raise HTTPException(404, "Image not found")
+        # Replace previous results on retry, including when a new analysis finds
+        # no rabbits. Use capture time so inference delays cannot shift visits.
         db.execute("DELETE FROM rabbit_sightings WHERE capture_id = ?", (capture_id,))
         db.executemany(
             "INSERT INTO rabbit_sightings (capture_id, rabbit_id, detected_at, confidence) VALUES (?, ?, ?, ?)",
@@ -2174,6 +2216,8 @@ def store_upload(body: bytearray, image_type: str, device: str) -> dict:
     image_type = clean_tag(image_type, "unknown")
     device_id = clean_tag(device, "unknown")
     destination = IMAGE_DIR / filename
+    # Write the JPEG before making it visible to the detector through SQLite.
+    # Remove the file if the database insert fails.
     destination.write_bytes(body)
 
     try:

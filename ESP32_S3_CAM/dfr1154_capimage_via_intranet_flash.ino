@@ -113,6 +113,7 @@ void applySensorSettings(bool irMode) {
   }
 }
 
+// Discard a queued frame that may still reflect the previous lighting state.
 void flushFrameBuffer() {
   camera_fb_t* stale = esp_camera_fb_get();
   if (stale) esp_camera_fb_return(stale);

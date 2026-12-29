@@ -101,6 +101,8 @@
       const submit = event.submitter;
       submit.disabled = true;
       saveStatus.textContent = 'Saving…';
+      // The editor shows minutes. Preserve the original seconds and UTC offset
+      // when the user edits another field without changing the start time.
       const start = form.elements.start.value;
       const payload = {
         rabbit_id:form.elements.rabbit.value,

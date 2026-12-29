@@ -24,6 +24,8 @@ class OnnxDetector:
         with Image.open(path) as image:
             rgb = np.asarray(image.convert("RGB"))
         height, width = rgb.shape[:2]
+        # Fit the image inside the square input without stretching it. Keep the
+        # scale and padding offsets to map detections back to the original frame.
         scale = INPUT_SIZE / max(height, width)
         resized_width, resized_height = round(width * scale), round(height * scale)
         left = round((INPUT_SIZE - resized_width) / 2 - 0.1)
@@ -32,8 +34,12 @@ class OnnxDetector:
         canvas[top:top + resized_height, left:left + resized_width] = cv2.resize(
             rgb, (resized_width, resized_height), interpolation=cv2.INTER_LINEAR
         )
+        # Convert RGB pixels from height × width × channels to one batch of
+        # channel-first float32 values in the range 0–1.
         tensor = np.ascontiguousarray(canvas.transpose(2, 0, 1)[None], dtype=np.float32) / 255
         output, = self.session.run(None, {self.input_name: tensor})
+        # End-to-end exports give corner coordinates, a score and a class ID.
+        # Raw exports give center coordinates, size and one score per class.
         end_to_end = output.shape == END_TO_END_SHAPE
         if end_to_end:
             rows = output[0]
@@ -54,13 +60,18 @@ class OnnxDetector:
             if not len(boxes):
                 continue
             if end_to_end:
+                # Convert the bottom-right corner to width and height for the common output path.
                 boxes[:, 2:] -= boxes[:, :2]
                 kept = range(len(boxes))
             else:
                 boxes[:, :2] -= boxes[:, 2:] / 2
+                # Suppress overlapping raw predictions within one class so boxes for
+                # different rabbits can overlap. End-to-end exports already select boxes.
                 kept = cv2.dnn.NMSBoxes(boxes.tolist(), box_scores.tolist(), confidence, 0.7)
             for index in np.asarray(kept, dtype=int).ravel():
                 x, y, w, h = boxes[index]
+                # Remove padding, undo scaling and clip boxes to the visible image.
+                # The API expects normalized left, top, right and bottom coordinates.
                 bounds = np.clip(
                     [(x - left) / (scale * width), (y - top) / (scale * height),
                      (x + w - left) / (scale * width), (y + h - top) / (scale * height)], 0, 1,

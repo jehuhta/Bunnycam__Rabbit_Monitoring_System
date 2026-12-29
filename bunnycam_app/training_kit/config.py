@@ -55,6 +55,8 @@ def training_config(values: dict) -> dict:
         raw = values.get(key, field.default)
         if type(raw) not in (str, int, float):
             raise ValueError(f"{field.label} must be a number.")
+        # The form sends strings and the kit stores JSON numbers. Use the default
+        # to determine the expected type and reject fractional integer options.
         cast = type(field.default)
         if cast is int and isinstance(raw, float):
             raise ValueError(f"{field.label} must be a whole number.")
