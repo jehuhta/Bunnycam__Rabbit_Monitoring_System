@@ -1,4 +1,4 @@
-"""Run read-only queries against an isolated copy of retained visits."""
+"""Run read-only queries against retained visits and current alerts."""
 import csv
 import math
 import sqlite3
@@ -12,6 +12,10 @@ COLUMNS = (
     "source", "frames",
 )
 PREVIEW_ROWS = 300
+ALERT_COLUMNS = (
+    "kind", "severity", "rabbit_id", "device_id", "visit_id", "capture_id",
+    "observed_at", "elapsed_seconds", "threshold_seconds",
+)
 SAFE_FUNCTIONS = {
     "abs", "avg", "cast", "coalesce", "count", "date", "datetime", "dense_rank",
     "first_value", "glob", "ifnull", "julianday", "lag", "last_value", "lead",
@@ -21,7 +25,7 @@ SAFE_FUNCTIONS = {
 
 
 @contextmanager
-def visit_cursor(visits, statement, seconds):
+def visit_cursor(visits, statement, seconds, alerts=()):
     statement = statement.strip()
     if statement.startswith("```"):
         lines = statement.splitlines()
@@ -40,6 +44,12 @@ def visit_cursor(visits, statement, seconds):
                 "INSERT INTO visits VALUES (?, ?, ?, ?, ?, ?, ?)",
                 ([visit[column] for column in COLUMNS] for visit in visits),
             )
+            db.execute("""CREATE TABLE alerts (
+                kind TEXT, severity TEXT, rabbit_id TEXT, device_id TEXT,
+                visit_id TEXT, capture_id TEXT, observed_at TEXT,
+                elapsed_seconds INTEGER, threshold_seconds INTEGER
+            )""")
+            db.executemany("INSERT INTO alerts VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", alerts)
             db.commit()
             db.execute("PRAGMA query_only = ON")
             db.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, 16384)
@@ -50,7 +60,7 @@ def visit_cursor(visits, statement, seconds):
             def authorize(action, first, second, database, source):
                 if action == sqlite3.SQLITE_SELECT:
                     return sqlite3.SQLITE_OK
-                if action == sqlite3.SQLITE_READ and first == "visits":
+                if action == sqlite3.SQLITE_READ and first in ("visits", "alerts"):
                     return sqlite3.SQLITE_OK
                 if action == sqlite3.SQLITE_FUNCTION and second in SAFE_FUNCTIONS:
                     return sqlite3.SQLITE_OK
@@ -73,8 +83,8 @@ def json_value(value):
     return value
 
 
-def query_visits(visits, statement):
-    with visit_cursor(visits, statement, seconds=3) as cursor:
+def query_visits(visits, statement, alerts=()):
+    with visit_cursor(visits, statement, seconds=3, alerts=alerts) as cursor:
         records = cursor.fetchmany(PREVIEW_ROWS + 1)
         return {
             "columns": [column[0] for column in cursor.description],
@@ -90,10 +100,10 @@ def csv_value(value):
     return value
 
 
-def export_visits_csv(visits, statement):
+def export_visits_csv(visits, statement, alerts=()):
     path = None
     try:
-        with visit_cursor(visits, statement, seconds=60) as cursor:
+        with visit_cursor(visits, statement, seconds=60, alerts=alerts) as cursor:
             with tempfile.NamedTemporaryFile(
                 mode="w", encoding="utf-8", newline="", suffix=".csv", delete=False,
             ) as output:

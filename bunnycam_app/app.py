@@ -17,14 +17,16 @@ from datetime import datetime, time, timedelta, timezone
 from pathlib import Path
 from typing import Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError, available_timezones
+from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, urlencode
+from urllib.request import Request as OutboundRequest, urlopen
 
 from fastapi import Body, FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 from PIL import Image, UnidentifiedImageError
 from pydantic import BaseModel, ConfigDict, Field
-from visit_query import COLUMNS as VISIT_QUERY_COLUMNS, export_visits_csv, query_visits
+from visit_query import ALERT_COLUMNS, COLUMNS as VISIT_QUERY_COLUMNS, export_visits_csv, query_visits
 from starlette.background import BackgroundTask
 
 from onnx_model import MAX_ONNX_BYTES, validate_onnx
@@ -61,6 +63,10 @@ DEFAULT_RABBIT_ALERTS = {
     },
 }
 DEFAULT_SETTINGS = {
+    "phone_alerts_enabled": True,
+    "alert_priority": 5,
+    "return_priority": 4,
+    "summary_priority": 3,
     "sighting_confidence_percent": DEFAULT_SIGHTING_CONFIDENCE_PERCENT,
     "camera_stale_minutes": 3,
     "timezone": "Europe/Helsinki",
@@ -110,7 +116,24 @@ async def lifespan(_app: FastAPI):
                 await task
 
 
+class CameraUploadOnly:
+    """Keep the dashboard and API on the Pi's loopback interface."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        # Use the socket's local address, independent of Host and forwarded headers.
+        server = scope.get("server")
+        if scope["type"] == "http" and (not server or server[0] != "127.0.0.1"):
+            if scope["method"] != "POST" or scope["path"] != "/upload":
+                await Response(status_code=403)(scope, receive, send)
+                return
+        await self.app(scope, receive, send)
+
+
 app = FastAPI(title="Bunnycam Dataset Builder", lifespan=lifespan)
+app.add_middleware(CameraUploadOnly)
 templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
 
 
@@ -217,6 +240,12 @@ def init_db() -> None:
             )"""
         )
         db.execute(
+            """CREATE TABLE IF NOT EXISTS notification_limits (
+                scope TEXT PRIMARY KEY,
+                next_allowed INTEGER NOT NULL
+            )"""
+        )
+        db.execute(
             """CREATE TABLE IF NOT EXISTS annotation_sets (
                 capture_id TEXT PRIMARY KEY,
                 updated_at TEXT NOT NULL,
@@ -269,6 +298,10 @@ def init_db() -> None:
             "CREATE INDEX IF NOT EXISTS idx_rabbit_sightings_latest "
             "ON rabbit_sightings(rabbit_id, detected_at DESC, capture_id DESC)"
         )
+        db.execute(
+            "INSERT OR IGNORE INTO app_settings VALUES ('ntfy_topic', ?)",
+            (json.dumps("bunnycam-" + secrets.token_hex(16)),),
+        )
         for key, value in DEFAULT_SETTINGS.items():
             db.execute(
                 "INSERT OR IGNORE INTO app_settings (setting_key, setting_value) VALUES (?, ?)",
@@ -294,7 +327,7 @@ def get_settings() -> dict:
         **{
             key: value
             for key, value in values.items()
-            if not key.startswith(("camera_label:", "camera_profile:"))
+            if not key.startswith(("camera_label:", "camera_profile:", "notified_alert:"))
         },
     }
     labels = {device: values.get(f"camera_label:{device}", label) for device, label in DEFAULT_CAMERAS.items()}
@@ -410,15 +443,15 @@ def rabbit_status(settings: dict) -> list[dict]:
     with closing(connect_db()) as db:
         latest = {
             rabbit_id: db.execute(
-                """SELECT confidence, detected_at, device_id FROM (
+                """SELECT confidence, detected_at, device_id, capture_id FROM (
                     SELECT * FROM (
-                        SELECT rs.confidence, rs.detected_at, c.device_id
+                        SELECT rs.confidence, rs.detected_at, c.device_id, rs.capture_id
                         FROM rabbit_sightings rs JOIN captures c ON c.id = rs.capture_id
                         WHERE rs.rabbit_id = ?
                         ORDER BY rs.detected_at DESC, rs.capture_id DESC LIMIT 1
                     )
                     UNION ALL
-                    SELECT NULL, datetime(start_at, '+' || duration_seconds || ' seconds'), device_id
+                    SELECT NULL, datetime(start_at, '+' || duration_seconds || ' seconds'), device_id, NULL
                     FROM visit_records
                     WHERE rabbit_id = ? AND hidden = 0 AND visit_id GLOB 'manual:*'
                 ) ORDER BY julianday(detected_at) DESC LIMIT 1""",
@@ -462,6 +495,7 @@ def rabbit_status(settings: dict) -> list[dict]:
             "label": rabbit_id.capitalize(),
             "age_seconds": age_seconds,
             "threshold_age_seconds": threshold_age,
+            "capture_id": sighting["capture_id"] if sighting else None,
             "last_seen_at": sighting["detected_at"] if sighting else None,
             "device_id": device_id,
             "location": settings["camera_labels"].get(device_id, device_id) if device_id else None,
@@ -558,6 +592,202 @@ def dashboard(request: Request):
             "format_age": format_age,
             "format_bytes": format_bytes,
         },
+    )
+
+
+class NotificationTest(BaseModel):
+    kind: Literal["absence", "overstay", "return"]
+    rabbit: Literal["aune", "dippi"]
+    device: str
+
+
+def notification_retry_after(scope: str) -> int:
+    """Reserve a 15-second slot across processes, or return the remaining wait."""
+    with closing(connect_db()) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        now = int(datetime.now(timezone.utc).timestamp() * 1000)
+        row = db.execute(
+            "SELECT next_allowed FROM notification_limits WHERE scope = ?", (scope,)
+        ).fetchone()
+        if row and row[0] > now:
+            return math.ceil((row[0] - now) / 1000)
+        db.execute(
+            "INSERT INTO notification_limits VALUES (?, ?) "
+            "ON CONFLICT(scope) DO UPDATE SET next_allowed = excluded.next_allowed",
+            (scope, now + 15_000),
+        )
+        return 0
+
+
+@app.post("/api/notifications/test")
+def test_notification(payload: NotificationTest):
+    settings = get_settings()
+    profile = settings["camera_profiles"].get(payload.device)
+    if profile is None:
+        raise HTTPException(422, "Choose a known camera.")
+    wait = notification_retry_after("test")
+    if wait:
+        raise HTTPException(429, f"Wait {wait}s before sending another test.", headers={"Retry-After": str(wait)})
+    rabbit = payload.rabbit.capitalize()
+    if payload.kind == "return":
+        return send_notification(settings, f"{rabbit} is back at the box.", test=True, recovered=True)
+    if payload.kind == "overstay":
+        box = settings["camera_labels"][payload.device]
+        message = f"{rabbit} has been in {box} for {profile['overstay_visit_seconds']} seconds."
+    else:
+        hours = settings["rabbit_alerts"]["rabbits"][payload.rabbit]["alert_after_hours"]
+        message = f"{rabbit} has reached the {hours}h alert for time since the last visit."
+    return send_notification(settings, message, test=True)
+
+
+def rabbit_visit_summary(name: str) -> str:
+    rabbit_id = name.strip().casefold()
+    if rabbit_id not in RABBIT_IDS:
+        raise ValueError("Choose Aune or Dippi.")
+    rabbit = next(item for item in rabbit_status(get_settings()) if item["rabbit_id"] == rabbit_id)
+    if rabbit["age_seconds"] is None:
+        return f"{rabbit['label']} has no recorded sightings yet."
+    visits = (visit for visit in iter_sighting_visits() if visit["rabbit_id"] == rabbit_id)
+    last = max(visits, key=lambda visit: visit["duration_seconds"] - visit["age_seconds"], default=None)
+    duration = "unavailable"
+    if last:
+        hours, remainder = divmod(last["duration_seconds"], 3600)
+        minutes, seconds = divmod(remainder, 60)
+        duration = f"{hours}h {minutes}m {seconds}s" if hours else f"{minutes}m {seconds}s"
+    elapsed = format_age(rabbit["age_seconds"])
+    counted = format_age(rabbit["threshold_age_seconds"]).removesuffix(" ago")
+    return (
+        f"{rabbit['label']} was last seen {elapsed}. "
+        f"{counted} counted toward the {rabbit['alert_after_hours']}h alert. "
+        f"Last visit duration: {duration}."
+    )
+
+
+def send_missed_visit_alert(rabbit_id: str) -> dict:
+    settings = get_settings()
+    rabbit = next(item for item in rabbit_status(settings) if item["rabbit_id"] == rabbit_id)
+    return notify_missed_visit(settings, rabbit)
+
+
+def notify_missed_visit(settings: dict, rabbit: dict) -> dict:
+    if rabbit["state"] != "alert":
+        return {"sent": False, "state": rabbit["state"]}
+    elapsed = format_age(rabbit["age_seconds"])
+    counted = format_age(rabbit["threshold_age_seconds"]).removesuffix(" ago")
+    message = (
+        f"{rabbit['label']} was last seen {elapsed}. "
+        f"{counted} counted toward the {rabbit['alert_after_hours']}h alert."
+    )
+    return {"sent": True, "message": message, **send_notification(settings, message, test=False)}
+
+
+def send_notification(
+    settings: dict, message: str, *, test: bool, reply: bool = False, recovered: bool = False
+) -> dict:
+    topic = settings["ntfy_topic"]
+    if not re.fullmatch(r"bunnycam-[0-9a-f]{32}", topic):
+        raise HTTPException(500, "Invalid notification topic.")
+    headers = {"Content-Type": "text/plain; charset=utf-8"}
+    if recovered:
+        headers.update({
+            "Title": "Bunnycam return test" if test else "Bunnycam update",
+            "Tags": "rabbit,green_heart",
+            "Priority": str(settings["return_priority"]),
+            "Click": "https://bunnycam.org/",
+        })
+        if test:
+            message = f"TEST: {message}"
+    elif reply:
+        headers["Priority"] = str(settings["summary_priority"])
+        headers["Title"] = "Bunnycam visit summary"
+        headers["Tags"] = "rabbit"
+    else:
+        headers.update({
+            "Title": "Bunnycam test" if test else "Bunnycam alert",
+            "Tags": "rabbit,rotating_light,police_car",
+            "Priority": str(settings["alert_priority"]),
+            "Click": "https://bunnycam.org/alerts",
+        })
+        message = f"{'TEST: ' if test else ''}{message} 🚓🚨"
+    request = OutboundRequest(f"https://ntfy.sh/{topic}", data=message.encode(), headers=headers)
+    try:
+        with urlopen(request, timeout=8) as response:
+            receipt = json.loads(response.read(16384))
+    except HTTPError as exc:
+        raise HTTPException(502, f"ntfy rejected the notification (HTTP {exc.code}).") from None
+    except (ValueError, UnicodeError):
+        raise HTTPException(502, "ntfy returned an unreadable response.") from None
+    except (URLError, OSError):
+        raise HTTPException(502, "Could not reach ntfy. Check the Pi’s internet connection.") from None
+    if not isinstance(receipt, dict) or receipt.get("event") != "message" or receipt.get("topic") != topic:
+        raise HTTPException(502, "ntfy did not confirm a message on this topic.")
+    message_id = receipt.get("id")
+    if not isinstance(message_id, str) or not message_id:
+        raise HTTPException(502, "ntfy did not return a message ID.")
+    return {"ok": True, "message_id": message_id}
+
+
+def current_alerts():
+    settings = get_settings()
+    cameras = camera_status(settings)
+    online = {camera["device_id"] for camera in cameras if camera["state"] == "online"}
+    detector_active = bool(pilot_detector_status())
+    profiles = settings["camera_profiles"]
+    overstays = []
+    if detector_active and any(profiles[device]["overstay_enabled"] for device in online):
+        for visit in iter_sighting_visits(days=1, active_only=True):
+            device = visit["device_id"]
+            if device not in online or visit["source"] != "detected":
+                continue
+            profile = profiles[device]
+            duration = visit["duration_seconds"]
+            if not profile["overstay_enabled"] or duration < profile["overstay_visit_seconds"]:
+                continue
+            if visit["age_seconds"] - duration > settings["camera_stale_minutes"] * 60:
+                continue
+            overstays.append(visit)
+    return {
+        "settings": settings,
+        "rabbits": [rabbit for rabbit in rabbit_status(settings) if rabbit["state"] in ("alert", "warning")],
+        "overstays": overstays,
+        "offline": [camera for camera in cameras if camera["state"] != "online"],
+        "detector_active": detector_active,
+    }
+
+
+def alert_rows():
+    issues = current_alerts()
+    settings = issues["settings"]
+    for rabbit in issues["rabbits"]:
+        severity = rabbit["state"]
+        yield (
+            "missed_visit", severity, rabbit["rabbit_id"], rabbit["device_id"], None,
+            rabbit["capture_id"], rabbit["last_seen_at"], rabbit["threshold_age_seconds"],
+            rabbit[f"{severity}_after_hours"] * 3600,
+        )
+    for visit in issues["overstays"]:
+        profile = settings["camera_profiles"][visit["device_id"]]
+        yield (
+            "overstay", "alert", visit["rabbit_id"], visit["device_id"], visit["visit_id"],
+            visit["start_capture_id"], visit["start_at"], visit["duration_seconds"],
+            profile["overstay_visit_seconds"],
+        )
+    for camera in issues["offline"]:
+        kind = "camera_offline" if camera["latest_id"] else "no_frames"
+        yield (
+            kind, "warning", None, camera["device_id"], None, camera["latest_id"],
+            camera["latest_time"], camera["age_seconds"], settings["camera_stale_minutes"] * 60,
+        )
+    if not issues["detector_active"]:
+        yield ("detector_inactive", "warning", None, None, None, None, None, None, None)
+
+
+@app.get("/alerts", response_class=HTMLResponse)
+def alerts_page(request: Request):
+    return templates.TemplateResponse(
+        request=request,
+        name="alerts.html",
+        context={**current_alerts(), "format_age": format_age},
     )
 
 
@@ -1238,6 +1468,9 @@ async def save_settings(request: Request):
     bounds = {
         "camera_stale_minutes": (1, 1440),
         "sighting_confidence_percent": (MIN_SIGHTING_CONFIDENCE_PERCENT, 100),
+        "alert_priority": (1, 5),
+        "return_priority": (1, 5),
+        "summary_priority": (1, 5),
         "low_storage_percent": (1, 50),
     }
     for key, (low, high) in bounds.items():
@@ -1246,6 +1479,11 @@ async def save_settings(request: Request):
             if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
                 raise HTTPException(status_code=422, detail=f"{key} must be between {low} and {high}")
             updated[key] = value
+
+    if "phone_alerts_enabled" in payload:
+        if not isinstance(payload["phone_alerts_enabled"], bool):
+            raise HTTPException(422, "Phone alerts must be enabled or disabled.")
+        updated["phone_alerts_enabled"] = payload["phone_alerts_enabled"]
 
     if "timezone" in payload:
         zone_name = payload["timezone"]
@@ -1431,11 +1669,9 @@ def sighting_visits():
     return {"visits": visits, "days": 30, "decay_seconds": 90}
 
 
-def iter_sighting_visits(days: int | None = None):
+def iter_sighting_visits(days: int | None = None, *, active_only: bool = False):
     """Estimate visits in order from camera detections and apply user records."""
     decay_seconds = 90
-    start_confirmations = 2
-    start_window_seconds = 60
     exit_level = math.exp(-1)
     zone = ZoneInfo(get_settings()["timezone"])
     now = datetime.now(timezone.utc)
@@ -1458,7 +1694,6 @@ def iter_sighting_visits(days: int | None = None):
 
         applied_records = set()
         active = {}
-        pending = {}
 
         def finish(key):
             visit = active.pop(key)
@@ -1508,25 +1743,11 @@ def iter_sighting_visits(days: int | None = None):
             visit = active.get(key)
             confirmed = row["confidence"] is not None
             if visit is None:
-                candidate = pending.get(key)
-                if candidate is not None and (observed - candidate["start"]).total_seconds() > start_window_seconds:
-                    candidate = None
-                    pending.pop(key, None)
-                if not confirmed:
-                    continue
-                if candidate is None:
-                    pending[key] = {
-                        "start": observed, "start_capture_id": row["capture_id"],
-                        "confirmations": 1,
-                    }
-                    continue
-                candidate["confirmations"] += 1
-                if candidate["confirmations"] >= start_confirmations:
+                if confirmed:
                     active[key] = {
-                        "start": candidate["start"], "start_capture_id": candidate["start_capture_id"],
-                        "end": observed, "last_frame": observed, "frames": candidate["confirmations"], "level": 1.0,
+                        "start": observed, "start_capture_id": row["capture_id"],
+                        "end": observed, "last_frame": observed, "frames": 1, "level": 1.0,
                     }
-                    pending.pop(key, None)
                 continue
 
             # A single analyzed frame represents at most one normal camera interval.
@@ -1541,13 +1762,15 @@ def iter_sighting_visits(days: int | None = None):
                 visit["level"] = max(evidence, visit["level"] * math.exp(-elapsed / decay_seconds))
                 if visit["level"] <= exit_level + 1e-9:
                     finished = finish(key)
-                    if finished is not None:
+                    if finished is not None and not active_only:
                         yield finished
 
         for key in tuple(active):
             finished = finish(key)
             if finished is not None:
                 yield finished
+        if active_only:
+            return
         for record in db.execute("SELECT * FROM visit_records WHERE hidden = 0 AND start_at >= ?", (cutoff,)):
             if record["visit_id"] not in applied_records:
                 result = record_visit(record)
@@ -1578,6 +1801,7 @@ def visit_records_page(request: Request):
             "timezone": settings["timezone"],
             "cameras": settings["camera_labels"],
             "columns": VISIT_QUERY_COLUMNS,
+            "alert_columns": ALERT_COLUMNS,
         },
     )
 
@@ -1660,7 +1884,7 @@ def delete_visit(visit_id: str):
 @app.post("/api/visits/query")
 def visit_sql(payload: VisitSqlInput):
     try:
-        return query_visits(iter_sighting_visits(), payload.sql)
+        return query_visits(iter_sighting_visits(), payload.sql, alert_rows())
     except (sqlite3.Error, OverflowError, UnicodeError) as exc:
         raise HTTPException(400, f"Query could not run: {exc}") from exc
 
@@ -1681,7 +1905,7 @@ async def visit_sql_csv(request: Request):
         raise HTTPException(422, "Enter one SELECT query up to 4000 characters.") from exc
 
     try:
-        path = await asyncio.to_thread(export_visits_csv, iter_sighting_visits(), sql)
+        path = await asyncio.to_thread(export_visits_csv, iter_sighting_visits(), sql, alert_rows())
     except (sqlite3.Error, OverflowError, UnicodeError) as exc:
         raise HTTPException(400, f"Query could not run: {exc}") from exc
     return FileResponse(
@@ -1778,16 +2002,22 @@ def write_detections(capture_id, best, frame_size, overlay_boxes, diagnostics):
 @app.post("/upload")
 async def upload(request: Request, type: str = "unknown", device: str = "unknown"):
     """Accept raw image/jpeg POSTs from the existing ESP32 camera firmware."""
-    body = await request.body()
+    content_length = request.headers.get("content-length")
+    if content_length and int(content_length) > MAX_IMAGE_BYTES:
+        raise HTTPException(status_code=413, detail="Image exceeds 10 MiB limit")
+
+    body = bytearray()
+    async for chunk in request.stream():
+        if len(body) + len(chunk) > MAX_IMAGE_BYTES:
+            raise HTTPException(status_code=413, detail="Image exceeds 10 MiB limit")
+        body.extend(chunk)
     if not body:
         raise HTTPException(status_code=400, detail="Empty image")
-    if len(body) > MAX_IMAGE_BYTES:
-        raise HTTPException(status_code=413, detail="Image exceeds 10 MiB limit")
 
     return await asyncio.to_thread(store_upload, body, type, device)
 
 
-def store_upload(body: bytes, image_type: str, device: str) -> dict:
+def store_upload(body: bytearray, image_type: str, device: str) -> dict:
     try:
         with Image.open(io.BytesIO(body)) as image:
             if image.format != "JPEG":

@@ -6,17 +6,7 @@
   <title>Settings · Bunnycam</title>
   {% include "_theme_init.html" %}
   <style>
-    :root { color-scheme:light; --page:#f3f5fa; --text:#202638; --panel:#fff; --border:#dce2ef; --muted:#5f6b80; --soft:#f5f7fc; --soft2:#edf1f8; --accent:#3256a8; --accent-text:#fff; --link:#304f99; --accent-soft:#e4ecff; --secondary:#e8edf7; --secondary-border:#8b98b0; --input:#fff; --warning:#dfaa34; --alert:#d24b62; font:15px/1.5 system-ui,sans-serif; background:var(--page); color:var(--text); }
-    :root[data-theme="dark"] { color-scheme:dark; --page:#17191f; --text:#e5e7ee; --panel:#22252d; --border:#353944; --muted:#a2a8b5; --soft:#292d36; --soft2:#252a33; --accent:#9ab9ff; --accent-text:#151b2a; --link:#b0c7ff; --accent-soft:#293753; --secondary:#515966; --secondary-border:#737b88; --input:#191c23; --warning:#f9e2af; --alert:#ffb4a8; }
-    :root[data-theme="mauve"] { color-scheme:dark; --page:#1e1e2e; --text:#cdd6f4; --panel:#181825; --border:#45475a; --muted:#a6adc8; --soft:#313244; --soft2:#242436; --accent:#cba6f7; --accent-text:#1e1e2e; --link:#cba6f7; --accent-soft:#313244; --secondary:#585b70; --secondary-border:#7d8098; --input:#1e1e2e; --warning:#f9e2af; --alert:#f38ba8; }
-    * { box-sizing:border-box; } body { max-width:1100px; margin:auto; padding:1.2rem; }
-    h1,h2,h3,p { margin-top:0; } h1 { margin-bottom:.1rem; } .muted,footer { color:var(--muted); }
-    header,.topline,.row { display:flex; align-items:center; justify-content:space-between; gap:.7rem; flex-wrap:wrap; }
-    header { margin-bottom:1.2rem; } header p { margin:0; }
-    nav { display:flex; align-items:center; gap:.5rem; flex-wrap:wrap; }
-    nav a { color:var(--link); text-decoration:none; padding:.35rem .65rem; border-radius:8px; }
-    nav a[aria-current="page"] { background:var(--accent-soft); font-weight:700; }
-    .panel { background:var(--panel); border:1px solid var(--border); border-radius:14px; padding:1rem; margin:1rem 0; }
+    {% include "_settings_layout.css" %}
     .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); gap:.8rem; }
     .settings-box { border:1px solid var(--border); border-radius:10px; padding:.9rem; background:var(--soft); }
     .settings-box h3 { margin-bottom:.45rem; }
@@ -61,12 +51,7 @@
 <body>
   <header>
     <div><h1 class="page-title">{% include "_title_rabbit.html" %}<span>Settings</span></h1><p class="muted">Settings for cameras and rabbit alerts</p></div>
-    <div class="topline">
-      {% with active_tab="/settings" %}{% include "_main_tabs.html" %}{% endwith %}
-      <label class="theme-picker">Theme
-        <select id="theme-select"><option value="light">Light</option><option value="dark">Dark</option><option value="mauve">Catppuccin Mauve</option><option value="retro">Retro Pixel</option></select>
-      </label>
-    </div>
+    {% with active_tab="/settings" %}{% include "_settings_nav.html" %}{% endwith %}
   </header>
 
   <main>
@@ -112,7 +97,57 @@
       </div>
     </section>
 
+    <section class="panel" aria-labelledby="notification-title">
+      <h2 id="notification-title">Phone notification tests</h2>
+      <p class="muted">Subscribe both phones to this topic in the ntfy app on ntfy.sh. Keep the topic private. Tests use saved thresholds and send only when you press a button.</p>
+      <details>
+        <summary>Show ntfy topic</summary>
+        <div class="row">
+          <code id="ntfy-topic" style="overflow-wrap:anywhere">{{ settings.ntfy_topic }}</code>
+          <button type="button" id="copy-topic">Copy topic</button>
+        </div>
+      </details>
+      <div class="row">
+        <label>Rabbit
+          <select id="test-rabbit">
+            {% for rabbit in settings.rabbit_alerts.rabbits %}
+            <option value="{{ rabbit }}">{{ rabbit|capitalize }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <label>Box
+          <select id="test-box">
+            {% for device, label in settings.camera_labels.items() %}
+            <option value="{{ device }}">{{ label }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <button type="button" data-test-alert="absence">Test missed visit alert</button>
+        <button type="button" data-test-alert="overstay">Test overstay alert</button>
+        <button type="button" data-test-alert="return">Test return update</button>
+      </div>
+      <div class="notice" id="test-message" role="status"></div>
+    </section>
+
     <form id="settings-form">
+      <section class="panel" aria-labelledby="phone-alerts-title">
+        <h2 id="phone-alerts-title">Phone alerts</h2>
+        <label><input id="phone-alerts" type="checkbox" {% if settings.phone_alerts_enabled %}checked{% endif %}>
+          Notify me when a rabbit is overdue and when it returns to a box
+        </label>
+        <div class="row">
+          {% for key, label in [('alert_priority', 'Alerts'), ('return_priority', 'Return updates'), ('summary_priority', 'Name replies')] %}
+          <label>{{ label }}
+            <select id="{{ key }}">
+              {% for priority, name in [(5, 'Max'), (4, 'High'), (3, 'Default'), (2, 'Low'), (1, 'Min')] %}
+              <option value="{{ priority }}" {% if settings[key] == priority %}selected{% endif %}>{{ name }}</option>
+              {% endfor %}
+            </select>
+          </label>
+          {% endfor %}
+        </div>
+        <p class="muted">On Android, choose a sound for each priority in ntfy → Settings → Channel settings. Save changes before testing.</p>
+      </section>
       <section class="panel" aria-labelledby="detection-confidence-title">
         <h2 id="detection-confidence-title">Detection confidence</h2>
         <label for="sighting-confidence">Sighting threshold (%)
@@ -134,7 +169,7 @@
       <section class="panel" aria-labelledby="rabbit-alerts-title">
         <h2 id="rabbit-alerts-title">Rabbit presence thresholds</h2>
         <p class="muted">The dashboard will show how long it has been since each rabbit was last detected at either box. Warning and alert states start at the thresholds below.</p>
-        <p class="note">Prototype detections can include false positives. Phone notifications are deferred until the model is ready.</p>
+        <p class="note">Prototype detections can include false positives.</p>
         <div class="color-settings">
           <label for="warning-color"><span class="swatch" style="background:{{ settings.rabbit_alerts.warning_color }}"></span>Warning color
             <input id="warning-color" type="color" value="{{ settings.rabbit_alerts.warning_color }}">
@@ -225,8 +260,40 @@
       <p class="notice" id="cleanup-message" role="status"></p>
     </section>
   </main>
-  <footer>Frames and settings are stored on the Raspberry Pi. This local version does not send phone notifications.</footer>
+  <footer>Frames and settings are stored on the Raspberry Pi.</footer>
   <script>
+    const testMessage = document.querySelector('#test-message');
+    document.querySelector('#copy-topic').addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(document.querySelector('#ntfy-topic').textContent);
+        testMessage.textContent = 'Topic copied.';
+      } catch {
+        testMessage.textContent = 'Select and copy the topic above.';
+      }
+    });
+    const testButtons = document.querySelectorAll('[data-test-alert]');
+    testButtons.forEach(button => button.addEventListener('click', async () => {
+      testButtons.forEach(item => { item.disabled = true; });
+      testMessage.textContent = 'Sending test…';
+      try {
+        const response = await fetch('/api/notifications/test', {
+          method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({
+            kind: button.dataset.testAlert,
+            rabbit: document.querySelector('#test-rabbit').value,
+            device: document.querySelector('#test-box').value
+          })
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.detail || 'Could not send test.');
+        testMessage.textContent = `ntfy accepted message ${result.message_id}. Check the topic on your phones.`;
+      } catch (error) {
+        testMessage.textContent = error.message;
+      } finally {
+        testButtons.forEach(item => { item.disabled = false; });
+      }
+    }));
+
     const cleanupButtons = document.querySelectorAll('[data-cleanup]');
     const cleanupMessage = document.querySelector('#cleanup-message');
     cleanupButtons.forEach(button => button.addEventListener('click', async () => {
@@ -255,9 +322,7 @@
         cleanupButtons.forEach(control => { control.disabled = false; });
       }
     }));
-    const themeSelect=document.querySelector('#theme-select');
-    themeSelect.value=document.documentElement.dataset.theme||'mauve';
-    themeSelect.addEventListener('change',()=>{document.documentElement.dataset.theme=themeSelect.value;try{localStorage.setItem('bunnycam-theme',themeSelect.value)}catch(_){}});
+    {% include "_settings_theme.js" %}
     const modelSelectors = document.querySelectorAll('[data-camera-model]');
     const modelFile = document.querySelector('#model-file');
     const modelMessage = document.querySelector('#model-message');
@@ -358,6 +423,10 @@
         };
       });
       const payload={
+        phone_alerts_enabled:document.querySelector('#phone-alerts').checked,
+        alert_priority:Number(document.querySelector('#alert_priority').value),
+        return_priority:Number(document.querySelector('#return_priority').value),
+        summary_priority:Number(document.querySelector('#summary_priority').value),
         sighting_confidence_percent:Number(document.querySelector('#sighting-confidence').value),
         timezone:document.querySelector("#app-timezone").value.trim(),
         camera_profiles:cameraProfiles,

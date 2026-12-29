@@ -2,7 +2,7 @@
 
 Bunnycam shows when Dippi and Aune last visited either litter box and how long each visit lasted. Two ESP32 cameras send snapshots to a Raspberry Pi 5. From a browser, you can check the boxes, review the detector’s calls, and label frames for the next model.
 
-[Run the app](bunnycam_app/README.md#run-locally) · [Train a model](bunnycam_app/README.md#desktop-training-kit) · [Build a camera mount](hardware/README.md)
+[Run the app](bunnycam_app/README.md#run-locally) · [Set up phone alerts](bunnycam_app/README.md#phone-alerts) · [Train a model](bunnycam_app/README.md#desktop-training-kit) · [Build a camera mount](hardware/README.md)
 
 ![Bunnycam dashboard with camera previews from both litter boxes](hardware/images/dashboard.png)
 
@@ -16,7 +16,7 @@ Bunnycam shows when Dippi and Aune last visited either litter box and how long e
 
 The visit chart looks back 4, 8, 12, or 24 hours from **Now** on the left. Marker height shows the observed span between confirmed frames. Switch between **Pixel** and **Classic** rabbit markers independently of the page theme. Bunnycam includes Light, Dark, Catppuccin Mauve, and Retro Pixel themes.
 
-Bunnycam runs a pilot detector that can miss or misidentify rabbits. Phone notifications are planned.
+**Phone alerts** use ntfy to tell you when a rabbit is overdue and when it returns to a box. Send **Aune** or **Dippi** to the shared topic to check the time since the last sighting, time counted toward the alert, and last visit duration. The **Alerts** page links to frames you can review when the detector misses or misidentifies a rabbit.
 
 ## How Bunnycam works
 

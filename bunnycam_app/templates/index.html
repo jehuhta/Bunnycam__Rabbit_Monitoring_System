@@ -70,6 +70,17 @@
     #aune-marker { border-color:#f38ba8; }
     #dippi-marker { border-color:#89b4fa; }
     .chart-note { min-height:1.4rem; }
+    #visit-actions {
+      position:fixed; inset:auto; margin:0; padding:.5rem; border:1px solid var(--border);
+      border-radius:10px; background:var(--panel); color:var(--text); box-shadow:var(--shadow);
+      max-width:min(22rem, 100vw - 16px); max-height:calc(100vh - 16px); overflow:auto;
+    }
+    #visit-actions button {
+      display:block; width:100%; text-align:left; color:var(--error); background:var(--error-bg);
+      overflow-wrap:anywhere;
+    }
+    #visit-actions button + button { margin-top:.4rem; }
+    #visit-actions small { display:block; color:var(--text); }
     .camera-card { overflow:hidden; }
     .camera-title { display:flex; align-items:center; justify-content:space-between; gap:.6rem; }
 {% include 'confidence-banners.css' %}
@@ -106,8 +117,7 @@
     .button-link { display:inline-block; border-radius:8px; padding:.45rem .65rem; background:var(--accent); color:var(--accent-text); text-decoration:none; white-space:nowrap; }
     .button-link.secondary-link { background:var(--secondary); color:var(--text); border:1px solid var(--secondary-border); }
     input,select { color:var(--text); background:var(--input-bg); font:inherit; padding:.4rem .5rem; border:1px solid var(--border); border-radius:6px; max-width:100%; }
-    .theme-picker { margin:0; white-space:nowrap; }
-    .theme-picker select { margin-left:.35rem; }
+    {% include "_dashboard_theme_picker.css" %}
     input[type="time"] { width:130px; } input[type="number"] { width:100px; }
     label { display:flex; gap:.5rem; align-items:center; margin:.55rem 0; }
     .settings-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(270px,1fr)); gap:1rem; }
@@ -137,11 +147,7 @@
     <div><h1 class="page-title">{% include "_title_rabbit.html" %}Bunny<span>cam</span></h1><p>Rabbit monitoring · dataset review · auto-updating camera previews</p></div>
     <div class="row">
       {% with active_tab="/" %}{% include "_main_tabs.html" %}{% endwith %}
-    <label class="theme-picker" for="theme-select">Theme
-      <select id="theme-select" aria-label="Choose color theme">
-        <option value="light">Light</option><option value="dark">Dark</option><option value="mauve">Catppuccin Mauve</option><option value="retro">Retro Pixel</option>
-      </select>
-    </label>
+      {% include "_dashboard_theme_picker.html" %}
     </div>
   </header>
 
@@ -248,6 +254,8 @@
         </span>
       </div>
       <canvas id="sightings-chart" class="sightings-chart" role="img" aria-label="Scatter plot of rabbit visit start times by elapsed time before now and observed duration"></canvas>
+      <div id="visit-actions" popover="manual" aria-label="Visit actions"></div>
+      <p id="visit-delete-status" role="status"></p>
       <p class="meta chart-note" id="sightings-chart-note" aria-live="polite">Waiting for model detections.</p>
       <p class="meta">Each point represents one visit. Duration is the observed span from the first to last detected frame; a visit seen in one frame has a zero-second observed span. Visits are tracked per camera. Weak or missed detections can stay within a visit while confidence decays across analyzed frames.</p>
     </section>
@@ -298,6 +306,11 @@
     });
     let sightingVisits = [];
     let sightingsLoadFailed = false;
+    let sightingsRequest = 0;
+    const visitActions = document.querySelector('#visit-actions');
+    const deleteStatus = document.querySelector('#visit-delete-status');
+    const cameraLabels = {{ settings.camera_labels | tojson }};
+    let deletingVisit = false;
     const invertSightingsX = document.querySelector('#sightings-invert-x');
     try {
       invertSightingsX.checked = localStorage.getItem('bunnycam-sightings-invert-x') === 'true';
@@ -421,43 +434,109 @@
       } else if (!visibleCount) {
         chartNote.textContent = `No visits in the last ${xAxisLimitHours} hours.`;
       } else {
-        chartNote.textContent = `${visibleCount} of ${visits.length} visits shown. Select a camera visit to label its first detected frame.`;
+        chartNote.textContent = `${visibleCount} of ${visits.length} visits shown. Select a camera visit to label its first frame. Right-click a marker to delete a visit.`;
       }
     }
 
     async function refreshSightings() {
+      const request = ++sightingsRequest;
       try {
         const response = await fetch('/api/sighting-visits', {cache:'no-store'});
         if (!response.ok) throw new Error('Could not load sightings');
-        sightingVisits = (await response.json()).visits || [];
+        const data = await response.json();
+        if (request !== sightingsRequest) return;
+        sightingVisits = data.visits || [];
         sightingsLoadFailed = false;
       } catch (_) {
+        if (request !== sightingsRequest) return;
         sightingsLoadFailed = true;
       }
       drawSightingsChart();
     }
     window.addEventListener('resize',drawSightingsChart);
-    function visitAtPointer(event) {
+    function visitsAtPointer(event) {
       const rect = sightingCanvas.getBoundingClientRect();
-      let nearest = null, distance = 20;
-      for (const {visit, x, y} of plottedVisits) {
-        const offset = Math.hypot(event.clientX - rect.left - x, event.clientY - rect.top - y);
-        if (offset <= distance) {
-          nearest = visit;
-          distance = offset;
-        }
-      }
-      return nearest;
+      return plottedVisits
+        .map(({visit, x, y}) => ({
+          visit, distance: Math.hypot(event.clientX - rect.left - x, event.clientY - rect.top - y)
+        }))
+        .filter(point => point.distance <= 20)
+        .sort((a, b) => a.distance - b.distance)
+        .map(point => point.visit);
     }
+    async function deleteChartVisit(visit, description) {
+      visitActions.hidePopover();
+      if (deletingVisit || !confirm(`Delete this visit from the chart and reports?\n${description}\nCamera frames and detections are kept.`)) return;
+      deletingVisit = true;
+      deleteStatus.textContent = 'Deleting visit…';
+      try {
+        const response = await fetch(`/api/visits/${encodeURIComponent(visit.visit_id)}`, {method:'DELETE'});
+        if (!response.ok) throw new Error('Delete failed');
+        sightingVisits = sightingVisits.filter(item => item.visit_id !== visit.visit_id);
+        drawSightingsChart();
+        deleteStatus.textContent = 'Visit deleted.';
+        refreshStatus();
+      } catch (_) {
+        deleteStatus.textContent = 'Could not confirm deletion. Check the refreshed chart before trying again.';
+      } finally {
+        deletingVisit = false;
+        refreshSightings();
+      }
+    }
+    function openVisitActions(event) {
+      const visits = visitsAtPointer(event);
+      if (!visits.length) return;
+      event.preventDefault();
+      if (deletingVisit) return;
+      visitActions.replaceChildren();
+      for (const visit of visits) {
+        const rabbit = visit.rabbit_id === 'aune' ? 'Aune' : 'Dippi';
+        const box = cameraLabels[visit.device_id] || visit.device_id;
+        const description = `${rabbit} · ${box} · ${visit.time_label} · ${formatVisitDuration(visit.duration_seconds)}`;
+        const button = document.createElement('button');
+        button.textContent = 'Delete visit';
+        const details = document.createElement('small');
+        details.textContent = description;
+        button.append(details);
+        button.addEventListener('click', () => deleteChartVisit(visit, description));
+        visitActions.append(button);
+      }
+      visitActions.showPopover();
+      const {width, height} = visitActions.getBoundingClientRect();
+      const left = event.clientX + width + 16 <= innerWidth ? event.clientX + 8 : event.clientX - width - 8;
+      visitActions.style.left = `${Math.max(8, left)}px`;
+      visitActions.style.top = `${Math.max(8, Math.min(event.clientY, innerHeight - height - 8))}px`;
+      visitActions.firstElementChild.focus({preventScroll:true});
+    }
+    // Close on a new press outside the menu, never on the release that opened it.
+    document.addEventListener('pointerdown', event => {
+      if (!visitActions.contains(event.target)) visitActions.hidePopover();
+    }, true);
+    document.addEventListener('keydown', event => {
+      if (event.key === 'Escape') visitActions.hidePopover();
+    });
+    window.addEventListener('scroll', () => visitActions.hidePopover());
+    sightingCanvas.addEventListener('pointerdown', event => {
+      if (event.button === 2) openVisitActions(event);
+    });
+    // Browsers can fire contextmenu on release, after the menu has moved under the pointer.
+    visitActions.addEventListener('contextmenu', event => event.preventDefault());
+    sightingCanvas.addEventListener('contextmenu', event => {
+      if (visitActions.matches(':popover-open')) {
+        event.preventDefault();
+      } else {
+        openVisitActions(event);
+      }
+    });
     sightingCanvas.addEventListener('pointermove', event => {
-      const visit = visitAtPointer(event);
+      const [visit] = visitsAtPointer(event);
       sightingCanvas.style.cursor = visit?.start_capture_id ? 'pointer' : '';
       sightingCanvas.title = visit
         ? `${visit.rabbit_id === 'aune' ? 'Aune' : 'Dippi'} · ${visit.time_label} · ${formatVisitAge(visit.age_seconds)} · ${formatVisitDuration(visit.duration_seconds)} · ${visit.source === 'manual' ? 'Manual visit' : visit.frames + (visit.frames === 1 ? ' detected frame' : ' detected frames')}`
         : 'Rabbit visits over time';
     });
     sightingCanvas.addEventListener('click', event => {
-      const visit = visitAtPointer(event);
+      const [visit] = visitsAtPointer(event);
       if (visit?.start_capture_id) {
         const filters = new URLSearchParams({device: visit.device_id});
         window.location.assign(`/annotate/${encodeURIComponent(visit.start_capture_id)}?${filters}`);

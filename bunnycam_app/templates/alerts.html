@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en" data-theme="mauve">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Alerts · Bunnycam</title>
+  {% include "_theme_init.html" %}
+  <style>
+    {% include "_settings_layout.css" %}
+    body { max-width:1240px; padding:1.25rem; }
+    header { gap:1rem; margin-bottom:1.25rem; }
+    header p { margin-bottom:1em; }
+    header .row, nav { gap:.55rem; }
+    .theme-picker { display:flex; gap:.5rem; align-items:center; }
+    .theme-picker select {
+      color:var(--text); background:var(--input); font:inherit;
+      padding:.4rem .5rem; border:1px solid var(--border); border-radius:6px; max-width:100%;
+    }
+    {% include "_dashboard_theme_picker.css" %}
+    [data-theme="retro"] header > div:first-child {
+      border-inline-start:4px solid var(--link);
+      padding-inline-start:.85rem;
+    }
+    [data-theme="retro"] nav a[aria-current="page"] { box-shadow:inset 0 -2px var(--accent); }
+    .issue { border-left:5px solid var(--issue-color); overflow-wrap:anywhere; }
+    .issue h2 { margin-bottom:.4rem; font-size:1.25rem; }
+    .issue p { margin-bottom:.65rem; }
+    .actions { display:flex; flex-wrap:wrap; gap:1rem; }
+    .actions a { font-weight:600; }
+    {% include "_retro_theme.css" %}
+  </style>
+</head>
+<body>
+  <header>
+    <div><h1 class="page-title">{% include "_title_rabbit.html" %}<span>Alerts</span></h1>
+      <p class="muted">Current issues · <a href="/alerts">Refresh</a></p>
+    </div>
+    <div class="row">
+      {% with active_tab="/alerts" %}{% include "_main_tabs.html" %}{% endwith %}
+      {% include "_dashboard_theme_picker.html" %}
+    </div>
+  </header>
+  <main>
+    {% for rabbit in rabbits %}
+    {% set urgent = rabbit.state == 'alert' %}
+    <article class="panel issue" style="--issue-color:{{ settings.rabbit_alerts.alert_color if urgent else settings.rabbit_alerts.warning_color }}">
+      <h2>{{ '🚨 Alert' if urgent else 'Warning' }} · {{ rabbit.label }} hasn’t been seen</h2>
+      <p>Last seen at {{ rabbit.location }} {{ format_age(rabbit.age_seconds) }}.
+        {{ format_age(rabbit.threshold_age_seconds).removesuffix(' ago') }} counted toward the
+        {{ rabbit.alert_after_hours if urgent else rabbit.warning_after_hours }}h {{ rabbit.state }} threshold.
+        {% if rabbit.age_seconds > rabbit.threshold_age_seconds %}
+        Rabbit sleep hours paused the timer for {{ format_age(rabbit.age_seconds - rabbit.threshold_age_seconds).removesuffix(' ago') }}.
+        {% endif %}
+      </p>
+      <div class="actions">
+        {% if rabbit.capture_id %}
+        <a href="/annotate/{{ rabbit.capture_id|urlencode }}?device={{ rabbit.device_id|urlencode }}">Review last detection</a>
+        {% endif %}
+        <a href="/annotations?device={{ rabbit.device_id|urlencode }}">Check box frames</a>
+        <a href="/visits">Visit records</a>
+      </div>
+    </article>
+    {% endfor %}
+    {% for visit in overstays %}
+    {% set box = settings.camera_labels[visit.device_id] %}
+    <article class="panel issue" style="--issue-color:{{ settings.rabbit_alerts.alert_color }}">
+      <h2>🚨 Overstay · {{ visit.rabbit_id|capitalize }} at {{ box }}</h2>
+      <p>Observed for {{ format_age(visit.duration_seconds).removesuffix(' ago') }} across {{ visit.frames }} detections.
+        The limit for {{ box }} is {{ settings.camera_profiles[visit.device_id].overstay_visit_seconds }} seconds.</p>
+      <div class="actions">
+        <a href="/annotate/{{ visit.start_capture_id|urlencode }}?device={{ visit.device_id|urlencode }}">Review first detection</a>
+        <a href="/annotations?device={{ visit.device_id|urlencode }}">Check box frames</a>
+      </div>
+    </article>
+    {% endfor %}
+    {% for camera in offline %}
+    <article class="panel issue" style="--issue-color:var(--warning)">
+      <h2>{{ camera.label }} · {{ 'Camera offline' if camera.latest_id else 'No frames received' }}</h2>
+      <p>{% if camera.latest_id %}Last upload {{ format_age(camera.age_seconds) }}. {% endif %}Check the camera’s power and Wi-Fi.</p>
+      {% if camera.latest_id %}<a href="/annotate/{{ camera.latest_id|urlencode }}?device={{ camera.device_id|urlencode }}">Review last frame</a>{% endif %}
+    </article>
+    {% endfor %}
+    {% if not detector_active %}
+    <article class="panel issue" style="--issue-color:var(--warning)">
+      <h2>Detector inactive</h2>
+      <p>Check the model assigned to each box before relying on the last seen times.</p>
+      <a href="/settings#model-title">Check detection models</a>
+    </article>
+    {% elif not rabbits and not overstays and not offline %}
+    <section class="panel"><h2>No active alerts</h2><p>Both the detector and camera feeds are online.</p></section>
+    {% endif %}
+  </main>
+  <script>
+    {% include "_settings_theme.js" %}
+  </script>
+</body>
+</html>

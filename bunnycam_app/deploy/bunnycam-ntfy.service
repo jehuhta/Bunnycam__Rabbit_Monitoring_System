@@ -1,0 +1,14 @@
+[Unit]
+Description=Bunnycam ntfy visit replies
+After=network.target bunnycam-web.service
+
+[Service]
+Type=simple
+WorkingDirectory=%h/bunnycam_app
+Environment=BUNNYCAM_DATA_DIR=%h/bunnycam_data
+ExecStart=%h/bunnycam_app/.venv/bin/python ntfy_replies.py
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

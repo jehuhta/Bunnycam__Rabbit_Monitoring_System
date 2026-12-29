@@ -79,7 +79,7 @@
     <label><input id="show-model-boxes" type="checkbox" checked> Show model boxes</label>
     {% set profile = settings.camera_profiles.get(capture.device_id, {}) %}
     <div class="stage"><img id="frame" src="/images/{{ capture.id }}" alt="Frame to annotate"{% if profile.preview_color_enabled %} style="filter:url(#{{ preview_filter_ids[capture.device_id] }})"{% endif %}><canvas id="overlay" aria-label="Draw rabbit bounding boxes"></canvas></div>
-    <input id="keyboard-capture" class="keyboard-capture" type="text" autocomplete="off" tabindex="-1" aria-label="Keyboard shortcut input">
+    <input id="keyboard-capture" class="keyboard-capture" type="text" inputmode="none" autocomplete="off" tabindex="-1" aria-label="Annotation keyboard shortcuts">
     <div id="message" class="message" role="status"></div>
     <div><span id="write-status" class="message" role="status"></span>
       <button id="retry-writes" type="button" class="secondary" hidden>Retry saving</button>
@@ -96,23 +96,30 @@
     }
     setPreviewColor(image, current);
     const canvas = document.querySelector('#overlay');
-    const keyboardCapture = document.querySelector('#keyboard-capture');
     const ctx = canvas.getContext('2d');
     const message = document.querySelector('#message');
 
     const modelToggle = document.querySelector('#show-model-boxes');
+    const keyboardCapture = document.querySelector('#keyboard-capture');
+    const desktopKeyboard = matchMedia('(hover: hover) and (pointer: fine)');
+    // Desktop shortcut extensions can intercept keys unless a text field has focus.
+    function focusEditor() {
+      const target = desktopKeyboard.matches ? keyboardCapture : document.body;
+      target.focus({preventScroll:true});
+    }
+    keyboardCapture.addEventListener('input', () => { keyboardCapture.value = ''; });
+
     let hideModelWhileEditing = false;
     try { modelToggle.checked = localStorage.getItem('bunnycam-show-model-boxes') !== 'off'; } catch (_) {}
     modelToggle.addEventListener('change', () => {
       hideModelWhileEditing = false;
       try { localStorage.setItem('bunnycam-show-model-boxes', modelToggle.checked ? 'on' : 'off'); } catch (_) {}
       draw();
-      focusKeyboardCapture();
+      focusEditor();
     });
     const colors = ['#f38ba8', '#89b4fa'];
     let boxes = [], selectedClass = 0, draft = null, dirty = false;
     const classNames = ['Aune', 'Dippi'];
-    function focusKeyboardCapture() { keyboardCapture.focus({preventScroll:true}); }
     function resizeCanvas() {
       if (!image.naturalWidth) return;
       canvas.width = image.naturalWidth;
@@ -161,8 +168,8 @@
     }
     canvas.addEventListener('pointerdown', event => {
       if (moving || !image.naturalWidth || event.button !== 0) return;
+      focusEditor();
       hideModelWhileEditing = true;
-      focusKeyboardCapture();
       const p = point(event);
       draft = {kind:'pointer',class_id:selectedClass,startX:p.x,startY:p.y,x:p.x,y:p.y};
       canvas.setPointerCapture(event.pointerId); draw();
@@ -187,11 +194,11 @@
     }
     canvas.addEventListener('pointerup', () => {
       if (draft?.kind === 'pointer') finishDraft();
-      focusKeyboardCapture();
+      focusEditor();
     });
     canvas.addEventListener('pointercancel', () => {
       if (draft?.kind === 'pointer') finishDraft();
-      focusKeyboardCapture();
+      focusEditor();
     });
     function numberClass(event) {
       const key = (event.key || '').toLowerCase(), code = event.code || '', codeNumber = event.keyCode;
@@ -227,6 +234,7 @@
     let moving = false;
     let failed = false;
     const reviewed = new Map();
+    const drafts = new Map();
     try {
       const stored = JSON.parse(sessionStorage.getItem(outboxKey) || '[]');
       if (Array.isArray(stored)) pending = stored;
@@ -291,6 +299,7 @@
       }
       pending = nextPending;
       rememberReview(job);
+      drafts.delete(current.id);
       dirty = false;
       if (!failed) void flushWrites();
     }
@@ -347,16 +356,17 @@
     }
 
     function displayFrame() {
-      boxes = current.boxes.map(box => ({...box}));
-      dirty = false;
+      dirty = drafts.has(current.id);
+      boxes = (drafts.get(current.id) || current.boxes).map(box => ({...box}));
       draft = null;
       hideModelWhileEditing = false;
       frameCaption.textContent = current.caption;
       message.classList.remove('error');
-      message.textContent = current.annotated ? `Loaded ${boxes.length} saved boxes.` : 'Draw boxes or save this as an empty frame.';
+      message.textContent = dirty ? 'Unsaved labels restored.' :
+        current.annotated ? `Loaded ${boxes.length} saved boxes.` : 'Draw boxes or save this as an empty frame.';
       previous.disabled = !adjacent(current, 'previous');
       next.disabled = !adjacent(current, 'next');
-      focusKeyboardCapture();
+      focusEditor();
     }
 
     async function move(direction, action) {
@@ -365,12 +375,13 @@
       try {
         const url = direction ? adjacent(current, direction) : null;
         if (action) queueReview(action);
-        else if (dirty) queueReview('save');
+        else if (dirty && url) drafts.set(current.id, boxes);
         if (url) await loadFrame(url);
         else if (action && direction === 'next') {
           const fallback = batch.state === 'new' ? null : adjacent(current, 'previous');
           if (fallback) await loadFrame(fallback);
-          else await leaveQueue();
+          else if (!drafts.size) await leaveQueue();
+          else message.textContent = 'Other frames have unsaved labels. Go back to review them before leaving.';
         } else if (action === 'save') {
           message.classList.remove('error');
           message.textContent = 'Labels queued for saving.';
@@ -379,7 +390,7 @@
         showError(error);
       } finally {
         moving = false;
-        focusKeyboardCapture();
+        focusEditor();
       }
     }
 
@@ -390,22 +401,25 @@
     document.querySelector('#discard-next').addEventListener('click', discardAndAdvance);
     previous.addEventListener('click', () => move('previous'));
     next.addEventListener('click', () => move('next'));
-    retryWrites.addEventListener('click', () => { void flushWrites(); focusKeyboardCapture(); });
+    retryWrites.addEventListener('click', () => { void flushWrites(); });
     document.querySelector('#back-to-queue').addEventListener('click', event => {
-      if (!pending.length && !dirty) return;
+      if (!pending.length && !dirty && !drafts.size) return;
       event.preventDefault();
-      if (dirty && !window.confirm('Leave without saving this frame’s new labels?')) return;
+      if ((dirty || drafts.size) && !window.confirm('Leave without saving your unsaved labels?')) return;
       dirty = false;
+      drafts.clear();
       leaveQueue().catch(showError);
     });
     window.addEventListener('beforeunload', event => {
-      if (!pending.length && !dirty) return;
+      if (!pending.length && !dirty && !drafts.size) return;
       event.preventDefault();
       event.returnValue = '';
     });
     window.addEventListener('keydown', async event => {
       const active = document.activeElement;
-      if (event.ctrlKey || event.metaKey || event.altKey || (active?.matches('input,textarea,select,[contenteditable="true"]') && active !== keyboardCapture)) return;
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      if (active !== keyboardCapture && active?.matches('input:not([type="checkbox"]),textarea,select,[contenteditable="true"]')) return;
+      if (active === modelToggle && event.key === ' ') return;
       const classId = numberClass(event);
       if (event.repeat && classId === null) return;
       const key = (event.key || '').toLowerCase();
