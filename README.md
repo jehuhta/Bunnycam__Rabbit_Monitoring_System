@@ -5,8 +5,8 @@
 Bunnycam uses two ESP32-S3 cameras and a Raspberry Pi 5 to track each rabbit’s visits. You can check both boxes in your browser and get a phone alert when a rabbit is overdue.
 
 <p align="center">
-  <img src="docs/images/upright-ears.webp" width="48%" alt="Rabbit with upright ears sitting in a hay-filled litter box">
-  <img src="docs/images/lop-ears.webp" width="48%" alt="Rabbit with floppy ears sitting in the same litter box">
+  <img src="docs/images/upright-ears.webp" width="42%" alt="Rabbit with upright ears sitting in a hay-filled litter box">
+  <img src="docs/images/lop-ears.webp" width="42%" alt="Rabbit with floppy ears sitting in the same litter box">
   <br>
   <em>Two visits caught by Bunnycam.</em>
 </p>
