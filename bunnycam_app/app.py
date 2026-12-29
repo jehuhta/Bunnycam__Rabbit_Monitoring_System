@@ -439,15 +439,37 @@ def camera_status(settings: dict) -> list[dict]:
     return cards
 
 
+# Look at the previous two analysed frames from this camera, including misses.
+# The current detection and a matching earlier one must be at most 90 seconds apart.
+VISIT_WINDOW_SECONDS = 90
+PREVIOUS_SIGHTING = f"""(
+    SELECT previous.id
+    FROM (
+        SELECT frame.id, frame.received_at
+        FROM captures frame
+        WHERE frame.device_id = c.device_id
+          AND (frame.received_at, frame.id) < (c.received_at, c.id)
+          AND (EXISTS (SELECT 1 FROM model_overlays WHERE capture_id = frame.id)
+               OR EXISTS (SELECT 1 FROM rabbit_sightings WHERE capture_id = frame.id))
+        ORDER BY frame.received_at DESC, frame.id DESC
+        LIMIT 2
+    ) previous
+    JOIN rabbit_sightings match ON match.capture_id = previous.id AND match.rabbit_id = rs.rabbit_id
+    WHERE unixepoch(c.received_at) - unixepoch(previous.received_at) BETWEEN 0 AND {VISIT_WINDOW_SECONDS}
+    ORDER BY previous.received_at DESC, previous.id DESC
+    LIMIT 1
+)"""
+
+
 def rabbit_status(settings: dict) -> list[dict]:
     with closing(connect_db()) as db:
         latest = {
             rabbit_id: db.execute(
-                """SELECT confidence, detected_at, device_id, capture_id FROM (
+                f"""SELECT confidence, detected_at, device_id, capture_id FROM (
                     SELECT * FROM (
                         SELECT rs.confidence, rs.detected_at, c.device_id, rs.capture_id
                         FROM rabbit_sightings rs JOIN captures c ON c.id = rs.capture_id
-                        WHERE rs.rabbit_id = ?
+                        WHERE rs.rabbit_id = ? AND {PREVIOUS_SIGHTING} IS NOT NULL
                         ORDER BY rs.detected_at DESC, rs.capture_id DESC LIMIT 1
                     )
                     UNION ALL
@@ -1680,7 +1702,8 @@ def iter_sighting_visits(days: int | None = None, *, active_only: bool = False):
     with closing(connect_db()) as db:
         db.execute("BEGIN")
         rows = db.execute(
-            """SELECT c.id AS capture_id, c.device_id, c.received_at, r.rabbit_id, rs.confidence,
+            f"""SELECT c.id AS capture_id, c.device_id, c.received_at, r.rabbit_id, rs.confidence,
+                      CASE WHEN rs.confidence IS NOT NULL THEN {PREVIOUS_SIGHTING} END AS previous_id,
                       json_extract(m.overlay, '$.scores.' || r.rabbit_id) AS score,
                       json_extract(m.overlay, '$.sighting_threshold') AS threshold
                FROM captures c
@@ -1694,6 +1717,7 @@ def iter_sighting_visits(days: int | None = None, *, active_only: bool = False):
 
         applied_records = set()
         active = {}
+        pending = {}
 
         def finish(key):
             visit = active.pop(key)
@@ -1744,9 +1768,14 @@ def iter_sighting_visits(days: int | None = None, *, active_only: bool = False):
             confirmed = row["confidence"] is not None
             if visit is None:
                 if confirmed:
+                    first = pending.get(key)
+                    if first is None or first[0] != row["previous_id"]:
+                        pending[key] = (row["capture_id"], observed)
+                        continue
+                    del pending[key]
                     active[key] = {
-                        "start": observed, "start_capture_id": row["capture_id"],
-                        "end": observed, "last_frame": observed, "frames": 1, "level": 1.0,
+                        "start": first[1], "start_capture_id": first[0],
+                        "end": observed, "last_frame": observed, "frames": 2, "level": 1.0,
                     }
                 continue
 

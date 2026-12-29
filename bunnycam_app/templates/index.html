@@ -257,7 +257,7 @@
       <div id="visit-actions" popover="manual" aria-label="Visit actions"></div>
       <p id="visit-delete-status" role="status"></p>
       <p class="meta chart-note" id="sightings-chart-note" aria-live="polite">Waiting for model detections.</p>
-      <p class="meta">Each point represents one visit. Duration is the observed span from the first to last detected frame; a visit seen in one frame has a zero-second observed span. Visits are tracked per camera. Weak or missed detections can stay within a visit while confidence decays across analyzed frames.</p>
+      <p class="meta">A visit starts when the same rabbit is detected in two of three analyzed frames at the same box within 90 seconds. Duration runs from the first to the last detection. Weak or missed detections can keep a visit open while confidence decays.</p>
     </section>
 
     <section class="panel" aria-labelledby="visit-records-title">
